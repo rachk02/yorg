@@ -1,8 +1,10 @@
 ; Installateur Windows de Yorg (Inno Setup 6).
-; Compiler d'abord : cargo build --release, puis : iscc packaging\yorg.iss
+; Compiler d'abord : cargo build --release, puis : iscc /DVersion=0.1.0 packaging\yorg.iss
 ; Le fichier produit arrive dans target\installateur.
 
-#define Version "0.2.0"
+#ifndef Version
+  #define Version "0.0.0"
+#endif
 
 [Setup]
 AppId={{8E3B2C5A-4F1D-4B7E-9C2A-59F0D1E6A7B3}
@@ -13,7 +15,7 @@ DefaultDirName={localappdata}\Yorg
 DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 OutputDir=..\target\installateur
-OutputBaseFilename=Yorg-{#Version}-installation
+OutputBaseFilename=yorg-{#Version}-windows-x64-setup
 SetupIconFile=..\assets\logo\yorg.ico
 UninstallDisplayIcon={app}\Yorg.exe
 LicenseFile=..\LICENSE

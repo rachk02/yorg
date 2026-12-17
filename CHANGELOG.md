@@ -1,6 +1,8 @@
 # Historique des versions
 
-## 0.2.0 (17 décembre 2026)
+## 0.1.0-rc.1 (première version publique, candidate)
+
+Première version publiée. Numérotation : voir docs/versions.md.
 
 - Une seule fenêtre : relancer Yorg ou ouvrir un PDF depuis l'Explorateur ramène la fenêtre existante.
 - Bibliothèque dans la barre latérale, comme Quiet : dossiers suivis dépliables et fichiers ajoutés.
@@ -15,7 +17,7 @@
 - Le lecteur en attente n'apparaît plus dans la barre des tâches.
 - Code réorganisé en espace de travail : `crates/lecteur`, `crates/accueil`, `crates/commun`.
 
-## 0.1.0
+### Base
 
-- Première version : accueil Win32 et lecteur GPUI, table des matières, recherche, sélection et copie,
+- Accueil Win32 et lecteur GPUI, table des matières, recherche, sélection et copie,
   signets, réglages de couleur et de grain, plafond de mémoire.
