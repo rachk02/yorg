@@ -1,6 +1,21 @@
-[package]
-name = "yorg"
-version = "0.1.0"
-edition = "2024"
+[workspace]
+resolver = "2"
+members = ["crates/lecteur", "crates/accueil", "crates/commun"]
+# Copie modifiee de gpui-pdf : utilisee comme dependance locale, pas comme membre.
+exclude = ["vendor/gpui-pdf"]
 
-[dependencies]
+[workspace.package]
+version = "0.2.0"
+edition = "2021"
+authors = ["Mcarre"]
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+panic = "abort"
+strip = true
+
+# L'accueil vise la plus petite empreinte possible.
+[profile.release.package.accueil]
+opt-level = "s"

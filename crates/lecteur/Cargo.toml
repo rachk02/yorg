@@ -1,0 +1,22 @@
+[package]
+name = "lecteur"
+description = "Lecteur de Yorg : affichage des PDF avec GPUI et hayro."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "visualiseur"
+path = "src/main.rs"
+
+[dependencies]
+yorg-commun = { path = "../commun" }
+gpui = { package = "gpui-pre", version = "=0.3.16" }
+gpui_platform = { package = "gpui-pre-platform", version = "=0.3.16" }
+gpui-pdf = { path = "../../vendor/gpui-pdf", features = ["search"] }
+image = { version = "0.25", default-features = false, features = ["png"] }
+raw-window-handle = "0.6"
+
+[build-dependencies]
+embed-resource = "3"
+

@@ -1,0 +1,26 @@
+# Compile Yorg sous Windows a chaque envoi et propose les executables en telechargement.
+name: Compilation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Rust (version de rust-toolchain.toml)
+        run: rustup show
+      - uses: Swatinem/rust-cache@v2
+      - name: Compilation release
+        run: cargo build --release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Yorg-windows
+          path: |
+            target/release/Yorg.exe
+            target/release/visualiseur.exe
+            assets/icones/LICENCE-lucide.txt
