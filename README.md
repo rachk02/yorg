@@ -4,7 +4,7 @@
 
 **Lecteur PDF léger pour Windows, écrit en Rust avec GPUI.** Un accueil en grille de couvertures, une bibliothèque dans la barre latérale, un lecteur qui s'ouvre instantanément.
 
-![Licence GPL-3.0](https://img.shields.io/badge/licence-GPL--3.0-blue) ![Windows](https://img.shields.io/badge/plateforme-Windows-0078D6) ![Rust et GPUI](https://img.shields.io/badge/Rust-GPUI-orange) ![Version 0.2.0](https://img.shields.io/badge/version-0.2.0-lightgrey)
+![Licence GPL-3.0](https://img.shields.io/badge/licence-GPL--3.0-blue) ![Windows](https://img.shields.io/badge/plateforme-Windows-0078D6) ![Rust et GPUI](https://img.shields.io/badge/Rust-GPUI-orange) ![Version 0.1.0-rc.1](https://img.shields.io/badge/version-0.1.0--rc.1-lightgrey)
 
 [![Accueil de Yorg : la bibliothèque en grille de couvertures](docs/captures/accueil.png)](docs/captures/accueil.png)
 
@@ -133,6 +133,8 @@ Yorg n'a ni compte ni serveur : aucune donnée n'est envoyée. Rien ne se connec
 ## Installation
 
 Aucune version téléchargeable n'est encore publiée : Yorg se compile depuis les sources (voir plus bas). Le dossier `packaging` contient un script d'installateur Inno Setup, pas encore testé.
+
+**Numérotation des versions.** Yorg avance doucement : les numéros restent en `0.x.y` et ne dépassent jamais `0.9.x`, avec des étapes bêta, candidate (rc) et définitive. Les règles sont dans [docs/versions.md](docs/versions.md).
 
 ## Compiler depuis les sources
 

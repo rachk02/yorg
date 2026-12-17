@@ -1,0 +1,64 @@
+# Publie une version de Yorg quand une étiquette v0.x.y (ou v0.x.y-beta.n / -rc.n) est poussée.
+# Règles : docs/versions.md
+name: Publication
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  publier:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Vérifier le numéro
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          $v = $tag.TrimStart('v')
+          if ($v -notmatch '^0\.[0-9]\.\d+(-(beta|rc)\.\d+)?$') { throw "Étiquette $tag refusée : Yorg reste en 0.0.x à 0.9.x (docs/versions.md)." }
+          $cargo = (Select-String Cargo.toml -Pattern '^version = "(.+)"').Matches[0].Groups[1].Value
+          if ($cargo -ne $v) { throw "L'étiquette $tag ne correspond pas à Cargo.toml ($cargo)." }
+          "VERSION=$v" >> $env:GITHUB_ENV
+          if ($v -match '-') { "PRE=1" >> $env:GITHUB_ENV } else { "PRE=0" >> $env:GITHUB_ENV }
+
+      - name: Rust
+        run: rustup show
+      - uses: Swatinem/rust-cache@v2
+      - name: Compilation
+        run: cargo build --release
+
+      - name: Installateur (Inno Setup)
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DVersion=$env:VERSION" packaging\yorg.iss
+
+      - name: Zip portable, empreintes, notes
+        shell: pwsh
+        run: |
+          $v = $env:VERSION
+          New-Item -ItemType Directory dist, portable | Out-Null
+          Copy-Item target\release\Yorg.exe, target\release\visualiseur.exe, LICENSE, THIRD_PARTY.md, assets\icones\LICENCE-lucide.txt portable\
+          Compress-Archive portable\* "dist\yorg-$v-windows-x64-portable.zip"
+          Copy-Item "target\installateur\yorg-$v-windows-x64-setup.exe" dist\
+          Push-Location dist
+          Get-ChildItem *.exe, *.zip | ForEach-Object { "{0}  {1}" -f (Get-FileHash $_ -Algorithm SHA256).Hash.ToLower(), $_.Name } | Set-Content SHA256SUMS -Encoding ascii
+          Pop-Location
+          $j = Get-Content CHANGELOG.md -Raw
+          $m = [regex]::Match($j, "(?ms)^## $([regex]::Escape($v))\b.*?(?=^## |\z)")
+          $notes = if ($m.Success) { $m.Value } else { "## $v`n" }
+          Set-Content "dist\yorg-$v-notes.md" $notes -Encoding utf8
+
+      - name: Créer la version sur GitHub
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $v = $env:VERSION
+          $opts = if ($env:PRE -eq '1') { @('--prerelease') } else { @('--latest') }
+          gh release create "v$v" (Get-ChildItem dist).FullName --title "Yorg $v" --notes-file "dist\yorg-$v-notes.md" @opts
