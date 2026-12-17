@@ -119,6 +119,8 @@ extern "system" {
     fn GdipCreatePen1(argb: u32, w: f32, unit: i32, pen: *mut *mut c_void) -> i32;
     fn GdipDeletePen(pen: *mut c_void) -> i32;
     fn GdipDrawPath(g: *mut c_void, pen: *mut c_void, p: *mut c_void) -> i32;
+    fn GdipCreateTexture(img: *mut c_void, wrap: i32, b: *mut *mut c_void) -> i32;
+    fn GdipTranslateTextureTransform(b: *mut c_void, dx: f32, dy: f32, order: i32) -> i32;
 }
 #[repr(C)]
 struct StartupInput { version: u32, debug: *mut c_void, no_thread: i32, no_codecs: i32 }
@@ -458,16 +460,21 @@ impl App {
                 let (mut iw, mut ih) = (0u32, 0u32);
                 GdipGetImageWidth(img, &mut iw);
                 GdipGetImageHeight(img, &mut ih);
-                let hh = ((l as i64 * ih as i64) / iw.max(1) as i64) as i32;
+                let _ = (iw, ih, clip);
+                // La couverture remplit un chemin arrondi avec un pinceau-texture : GDI+ lisse
+                // alors les coins (une zone de decoupe, elle, donne des coins en escalier).
                 let chemin = chemin_arrondi(r, rayon);
-                GdipSetClipPath(g, chemin, 1);
                 let mut b = nul();
                 GdipCreateSolidFill(0xffffffff, &mut b);
-                GdipFillRectangle(g, b, r.left as f32, r.top as f32, l as f32, (r.bottom - r.top) as f32);
+                GdipFillPath(g, b, chemin);
                 GdipDeleteBrush(b);
-                GdipDrawImageRectI(g, img, r.left, r.top, l, hh);
+                let mut t = nul();
+                if GdipCreateTexture(img, 4, &mut t) == 0 && !t.is_null() {
+                    GdipTranslateTextureTransform(t, r.left as f32, r.top as f32, 0);
+                    GdipFillPath(g, t, chemin);
+                    GdipDeleteBrush(t);
+                }
                 GdipDeletePath(chemin);
-                GdipSetClipRectI(g, clip.left, clip.top, clip.right - clip.left, clip.bottom - clip.top, 0);
             },
             None => {
                 arrondi(g, r, rayon, p.survol);
