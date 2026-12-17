@@ -1,10 +1,12 @@
+<p align="center"><img src="assets/logo/yorg-256.png" alt="Logo de Yorg" width="128"></p>
+
 # Yorg
 
 **Lecteur PDF léger pour Windows, écrit en Rust avec GPUI.** Un accueil en grille de couvertures, une bibliothèque dans la barre latérale, un lecteur qui s'ouvre instantanément.
 
 ![Licence GPL-3.0](https://img.shields.io/badge/licence-GPL--3.0-blue) ![Windows](https://img.shields.io/badge/plateforme-Windows-0078D6) ![Rust et GPUI](https://img.shields.io/badge/Rust-GPUI-orange) ![Version 0.2.0](https://img.shields.io/badge/version-0.2.0-lightgrey)
 
-![](docs/captures/accueil.png)
+[![Accueil de Yorg : la bibliothèque en grille de couvertures](docs/captures/accueil.png)](docs/captures/accueil.png)
 
 Les captures de ce dépôt montrent des fichiers de test.
 
@@ -24,9 +26,9 @@ Dossiers suivis dépliables et fichiers ajoutés dans la barre latérale. L'accu
 
 ### Lire
 
-Défilement doux, sauts animés (retour en haut, signets, pages, historique, recherche), table des matières, recherche dans le document, une page, deux pages ou défilement continu, rotation, zoom, mode lecture, plein écran. Les pages se règlent en couleur : normale, sépia, sombre ou chaude, avec un grain réglable.
+Défilement doux, sauts animés (retour en haut, signets, pages, historique, recherche), table des matières, recherche dans le document, une page, deux pages ou défilement continu, rotation, zoom, mode lecture, plein écran. Les pages se règlent en couleur : normale, sépia, sombre ou chaude. Le grain, réglable dans « Couleur et grain », s'applique au cadre de la fenêtre et non aux pages.
 
-![](docs/captures/lecture.png)
+[![Lecture d'un document dans Yorg, avec un passage surligné](docs/captures/lecture.png)](docs/captures/lecture.png)
 
 ### Annoter
 
@@ -36,19 +38,19 @@ Sélection de texte avec une barre d'actions : copier, copier avec la référenc
 
 Le panneau d'infos (Ctrl+I) réunit les métadonnées, la progression, les signets et les surlignages.
 
-![](docs/captures/infos.png)
+[![Panneau d'infos du document : métadonnées, progression, signets et surlignages](docs/captures/infos.png)](docs/captures/infos.png)
 
 ### Régler
 
 Paramètres en sept pages : Général, Apparence, Couleur et grain, Lecture, Mémoire, Raccourcis clavier, À propos.
 
-![](docs/captures/parametres.png)
+[![Page Paramètres de Yorg](docs/captures/parametres.png)](docs/captures/parametres.png)
 
 ## Raccourcis clavier
 
 F1 affiche la liste dans l'application.
 
-![](docs/captures/raccourcis.png)
+[![Liste des raccourcis clavier affichée par F1](docs/captures/raccourcis.png)](docs/captures/raccourcis.png)
 
 **Fichiers et fenêtre**
 
@@ -118,6 +120,16 @@ Mesures faites dans le Gestionnaire des tâches, sur le PC de l'auteur. Elles ne
 
 Taille des exécutables : `Yorg.exe` 768 000 octets, `visualiseur.exe` 17 150 976 octets.
 
+## Où sont vos fichiers
+
+- Vos PDF restent là où ils sont : Yorg ne les copie pas et ne les déplace pas.
+- La bibliothèque, les positions de lecture, les signets, les surlignages (dossier `surlignages`), les couvertures (dossier `couvertures`) et les réglages sont dans `%APPDATA%\LecteurPDF`.
+- Retirer un document de la bibliothèque ne supprime jamais le fichier.
+
+## Confidentialité
+
+Yorg n'a ni compte ni serveur : aucune donnée n'est envoyée. Rien ne se connecte à Internet, sauf **Rechercher sur le web** et **Traduire** dans la barre de sélection, qui ouvrent Google dans votre navigateur, seulement quand vous cliquez dessus.
+
 ## Installation
 
 Aucune version téléchargeable n'est encore publiée : Yorg se compile depuis les sources (voir plus bas). Le dossier `packaging` contient un script d'installateur Inno Setup, pas encore testé.
@@ -151,6 +163,35 @@ Un workflow GitHub (`.github/workflows/compilation.yml`) compile Yorg sous Windo
 | `scripts`, `packaging`, `.github` | Installation, installateur, compilation automatique |
 
 Le détail des versions est dans [CHANGELOG.md](CHANGELOG.md).
+
+## FAQ
+
+**Sur quels systèmes fonctionne Yorg ?** Sur Windows seulement, pour l'instant.
+
+**Pourquoi deux programmes, `Yorg.exe` et `visualiseur.exe` ?** `Yorg.exe` est l'accueil, très léger. Il lance le lecteur (`visualiseur.exe`) caché, pour que l'ouverture d'un PDF soit instantanée.
+
+**Retirer un document de la bibliothèque supprime-t-il mon PDF ?** Non, jamais. Seule l'entrée de la bibliothèque disparaît.
+
+**Yorg envoie-t-il des données quelque part ?** Non. Voir la section Confidentialité.
+
+**Où sont mes surlignages et mes signets ?** Dans `%APPDATA%\LecteurPDF`, par document.
+
+**Comment compiler Yorg ?** Voir « Compiler depuis les sources ».
+
+## Ce que Yorg ne fera pas
+
+- Pas de compte ni de synchronisation entre appareils.
+- Pas d'édition de PDF ni de signature.
+- Pas de lecture à voix haute.
+- Pas d'autre système que Windows pour l'instant.
+
+## Remerciements
+
+- **hayro**, qui lit et rend les PDF.
+- **GPUI**, de Zed Industries, pour l'interface du lecteur.
+- **gpui-pdf**, de packetThrower, dont `vendor/gpui-pdf` est une copie modifiée.
+- **Lucide**, pour les icônes.
+- **Quiet**, **Arke**, **Sonora** et **Ardia**, dont le style a inspiré celui de Yorg.
 
 ## Licence
 
