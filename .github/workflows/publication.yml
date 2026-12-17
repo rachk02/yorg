@@ -60,5 +60,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           $v = $env:VERSION
-          $opts = if ($env:PRE -eq '1') { @('--prerelease') } else { @('--latest') }
-          gh release create "v$v" (Get-ChildItem dist).FullName --title "Yorg $v" --notes-file "dist\yorg-$v-notes.md" @opts
+          $notes = (Resolve-Path "dist\yorg-$v-notes.md").Path
+          # D'abord la version, sans fichiers ; puis chaque fichier un par un (gh traite les
+          # fichiers passes a « release create » comme des motifs, ce qui a echoue sous Windows).
+          $a = @('release', 'create', "v$v", '--verify-tag', '--title', "Yorg $v", '--notes-file', $notes)
+          if ($env:PRE -eq '1') { $a += '--prerelease' } else { $a += '--latest' }
+          & gh @a
+          if ($LASTEXITCODE -ne 0) { throw "Création de la version refusée." }
+          foreach ($f in Get-ChildItem dist -File) {
+            & gh release upload "v$v" $f.FullName --clobber
+            if ($LASTEXITCODE -ne 0) { throw "Envoi de $($f.Name) refusé." }
+          }
