@@ -1,0 +1,7 @@
+/target
+.quiet/
+.claude/settings.local.json
+.opencode/
+*.pem
+*.key
+.env
