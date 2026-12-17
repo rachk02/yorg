@@ -1,0 +1,4 @@
+[toolchain]
+# Version de Rust avec laquelle Yorg est compile et teste.
+channel = "1.100.1"
+targets = ["x86_64-pc-windows-msvc"]

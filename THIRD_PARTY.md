@@ -1,0 +1,17 @@
+# Composants tiers
+
+Yorg s'appuie sur ces projets. Leurs licences sont relevées dans leurs fichiers `Cargo.toml`.
+
+| Composant | Rôle dans Yorg | Licence |
+|---|---|---|
+| [gpui-pdf](https://github.com/packetThrower/gpui-pdf) 0.8.3 | Vue PDF du lecteur. Copie **modifiée** dans `vendor/gpui-pdf` (défilement doux, sélection et surlignages, rotation, une ou deux pages, filtres de couleur, infos du document, couverture). | MIT (voir `vendor/gpui-pdf/LICENSE`) |
+| gpui (`gpui-pre` 0.3.16) et `gpui-pre-platform` | Interface du lecteur | Apache-2.0 |
+| hayro 0.9 et hayro-syntax | Lecture et rendu des PDF, en Rust | Apache-2.0 OU MIT |
+| [Lucide](https://lucide.dev) | Icônes de l'interface (`assets/icones`) | ISC (voir `assets/icones/LICENCE-lucide.txt`) |
+| windows-sys 0.59 | API Windows de l'accueil | MIT OU Apache-2.0 |
+| resvg 0.45 | Conversion des icônes de l'accueil à la compilation | Apache-2.0 OU MIT |
+| image 0.25 | Images de grain et couvertures (PNG) | MIT OU Apache-2.0 |
+| raw-window-handle 0.6 | Accès à la fenêtre Windows depuis GPUI | MIT OU Apache-2.0 OU Zlib |
+| embed-resource 3 | Icône intégrée aux exécutables | MIT |
+
+La liste complète des dépendances, avec leurs versions exactes, est dans `Cargo.lock`.

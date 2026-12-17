@@ -1,0 +1,10 @@
+[package]
+name = "yorg-commun"
+description = "Code commun a l'accueil et au lecteur de Yorg : reglages, theme, bibliotheque, raccourcis."
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[lib]
+name = "yorg_commun"
+path = "src/lib.rs"
