@@ -5,3 +5,5 @@
 *.pem
 *.key
 .env
+CLAUDE.md
+.claude/journal.md
