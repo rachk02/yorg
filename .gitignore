@@ -6,8 +6,8 @@
 *.key
 .env
 CLAUDE.md
-.claude/journal.md
 AGENTS.md
 *.orig
 build.log
 build.out
+.claude/
