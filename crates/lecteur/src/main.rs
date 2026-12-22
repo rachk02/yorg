@@ -14,11 +14,12 @@ use gpui::{
 use gpui_pdf::{PdfStyle, PdfView};
 
 mod champ;
+mod copie;
 mod section;
 mod vues;
 use section::Section;
 
-actions!(lecteur, [Ouvrir, BasculerBarre, Fermer, Quitter, PleinEcran, Aide, OuvrirReglages, BasculerSignet, ModeZen, AjouterDossier, BasculerInfos, OngletSuivant, OngletPrecedent]);
+actions!(lecteur, [Ouvrir, BasculerBarre, Fermer, Quitter, PleinEcran, Aide, OuvrirReglages, BasculerSignet, ModeZen, AjouterDossier, BasculerInfos, OngletSuivant, OngletPrecedent, CopieAnnotee, BasculerNotes]);
 
 const POLICE: &str = "Segoe UI";
 const MAX_RECENTS: usize = 12;
@@ -40,7 +41,7 @@ macro_rules! icones {
         }
     };
 }
-icones!("aff-deux", "aff-ensemble", "aff-livre", "aff-page", "ajouter", "apparence", "barre", "bas", "chevron-b", "chevron-d", "citation", "clavier", "coche", "commentaire", "copier", "croix", "dossier-plus", "dossier", "droite", "entiere", "fen-fermer", "fen-max", "fen-min", "fen-rest", "fichier-plus", "fichier", "gauche", "general", "haut", "info", "largeur", "lecture", "memoire", "menu", "moins", "palette", "plus", "recherche", "reglages", "retour", "rotation-d", "rotation-g", "ruban", "sommaire", "supprimer", "traduire", "web", "zen");
+icones!("aff-deux", "aff-ensemble", "aff-livre", "aff-page", "ajouter", "apparence", "barre", "bas", "chevron-b", "chevron-d", "citation", "clavier", "coche", "commentaire", "copier", "croix", "dossier-plus", "dossier", "droite", "entiere", "fen-fermer", "fen-max", "fen-min", "fen-rest", "fichier-plus", "fichier", "gauche", "general", "haut", "info", "largeur", "lecture", "marge", "memoire", "menu", "moins", "palette", "plus", "recherche", "reglages", "retour", "rotation-d", "rotation-g", "ruban", "sommaire", "supprimer", "traduire", "web", "zen");
 
 impl AssetSource for Icones {
     fn load(&self, chemin: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
@@ -766,6 +767,11 @@ struct Lecteur {
     /// Fondu d'un document a l'autre.
     fondu: Option<std::time::Instant>,
     bascule_t: Option<std::time::Instant>,
+    /// Message en bas de la fenetre, et le fichier qu'il permet de montrer.
+    avis: Option<(SharedString, Option<PathBuf>)>,
+    avis_numero: u32,
+    /// Ouverture de la marge a l'image precedente.
+    t_marge: f32,
     /// Parties gardees d'une image a l'autre : le defilement ne les recalcule pas.
     cote: Entity<Section>,
     bord: Entity<Section>,
@@ -800,12 +806,13 @@ impl Lecteur {
                 cx.notify();
             }
         });
-        // La croix de la fenetre : comme Ctrl+W (la fenetre principale se cache et rend la
-        // main a l'accueil ; une autre fenetre se ferme).
+        // La croix de la fenetre ferme Yorg, accueil compris. Pour revenir a l'accueil, on ferme
+        // le dernier onglet.
         if VEILLE_PID.load(Ordering::Relaxed) != 0 {
             let moi = cx.entity().downgrade();
             window.on_window_should_close(cx, move |window, cx| {
-                let _ = moi.update(cx, |this, cx| this.fermer(window, cx));
+                let _ = moi.update(cx, |this, _| this.ecrire_fenetre(window));
+                cx.quit();
                 false
             });
         }        let focus = cx.focus_handle();
@@ -818,6 +825,7 @@ impl Lecteur {
             reglages, systeme_sombre, panneau_reglages: reglages_ouverts, mode_reglages: reglages_ouverts, grain: None,
             glisse: None, bornes_curseurs: Rc::default(), rubrique: 0, zoom_en_attente: false, dernier_etat: None, precedente: None, bascule_t: None,
             signets: Vec::new(), reprise: None, zen: false, barre_zen: false, menu: false, sortants: Vec::new(), fondu: None,
+            avis: None, avis_numero: 0, t_marge: 0.,
             cote: Section::nouvelle(|l, p, cx| l.barre_laterale(p, cx), cx),
             bord: Section::nouvelle(|l, p, cx| l.tranche(p, cx), cx), change: true,
             _abonnements: vec![apparence, activation, cx.observe_self(|this, _| this.change = true)],
@@ -988,6 +996,8 @@ impl Lecteur {
                 .on_click(cx.listener(|this, _, window, cx| this.basculer_zen(window, cx))))
             .child(ligne("m-plein", "i/fen-max.svg", "Plein écran", "F11", self.plein_ecran)
                 .on_click(cx.listener(|this, _, window, cx| { this.menu = false; window.toggle_fullscreen(); this.refocaliser(window, cx); cx.notify(); })))
+            .child(ligne("m-copie", "i/fichier-plus.svg", "Copie avec les notes", "Ctrl+Maj+S", false)
+                .on_click(cx.listener(|this, _, window, cx| { this.menu = false; this.enregistrer_copie(window, cx); })))
             .child(trait_())
             .child(ligne("m-aide", "i/clavier.svg", "Raccourcis clavier", "F1", false)
                 .on_click(cx.listener(|this, _, _, cx| { this.menu = false; this.aide = true; cx.notify(); })))
@@ -1483,6 +1493,32 @@ impl Lecteur {
             t += &format!("Pages marquées : {}\n", self.signets.iter().map(|p| (p + 1).to_string()).collect::<Vec<_>>().join(", "));
         }
         cx.write_to_clipboard(gpui::ClipboardItem::new_string(t));
+    }
+
+    /// Message court en bas de la fenetre ; il s'efface seul apres quelques secondes.
+    fn avertir(&mut self, texte: impl Into<SharedString>, fichier: Option<PathBuf>, cx: &mut Context<Self>) {
+        self.avis = Some((texte.into(), fichier));
+        self.avis_numero += 1;
+        let n = self.avis_numero;
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(Duration::from_secs(9)).await;
+            let _ = this.update(cx, |this, cx| if this.avis_numero == n { this.avis = None; cx.notify(); });
+        }).detach();
+        cx.notify();
+    }
+    fn bandeau_avis(&self, p: Pal, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
+        let (texte, fichier) = self.avis.clone()?;
+        let t = apparait(&format!("avis-{}", self.avis_numero), 180);
+        Some(gpui::deferred(div().absolute().left_0().right_0().bottom(px(22. - 8. * (1. - t))).flex().justify_center().child(
+            div().id("avis").occlude().opacity(t).max_w(px(560.)).flex().items_center().gap(px(12.)).pl(px(14.)).pr(px(8.)).py(px(7.)).rounded(px(11.))
+                .bg(p.contenu).border_1().border_color(p.bordure).shadow_lg()
+                .child(div().min_w_0().child(texte))
+                .children(fichier.map(|f| bouton_texte("avis-montrer", "Montrer dans le dossier", p)
+                    .on_click(cx.listener(move |this, _, _, cx| { montrer_dans_explorateur(&f); this.avis = None; cx.notify(); }))))
+                .child(div().id("avis-fermer").size(px(22.)).flex_none().rounded(px(6.)).flex().items_center().justify_center().cursor_pointer()
+                    .hover(move |s| s.bg(p.survol)).child(icone("i/croix.svg", p.texte, 14.))
+                    .on_click(cx.listener(|this, _, _, cx| { this.avis = None; cx.notify(); }))),
+        )).with_priority(4).into_any_element())
     }
 
     /// Couverture du document ouvert (une fois), pour l'accueil et le panneau d'infos.
@@ -2532,6 +2568,9 @@ impl Render for Lecteur {
         // Largeur de la carte du document, pour decider ce qui a la place de s'afficher.
         let l_carte = f32::from(window.viewport_size().width) - if (self.barre || self.panneau_reglages) && !self.zen { LATERALE } else { 0. } - if self.infos { 330. } else { 0. };
         let t_marge = self.marge_visible(l_carte);
+        // `t_marge` avance depuis zero : la page s'ajuste des le depart, en meme temps.
+        self.faire_place(t_marge > self.t_marge || (t_marge >= 1. && self.t_marge >= 1.), l_carte, cx);
+        self.t_marge = t_marge;
         let notes = self.marge_notes(t_marge, p, window, cx);
         let tranche = self.vue.is_some().then(|| Section::poser(&self.bord, vues::L_TRANCHE));
         let t_ensemble = anime("ensemble", oui(self.vs.ensemble && self.vue.is_some()), 220);
@@ -2574,6 +2613,8 @@ impl Render for Lecteur {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &BasculerSignet, _, cx| this.basculer_signet(cx)))
+            .on_action(cx.listener(|this, _: &BasculerNotes, _, cx| this.basculer_notes(cx)))
+            .on_action(cx.listener(|this, _: &CopieAnnotee, window, cx| this.enregistrer_copie(window, cx)))
             .on_action(cx.listener(|this, _: &AjouterDossier, window, cx| this.demander_dossier(window, cx)))
             .on_action(cx.listener(|this, _: &BasculerInfos, window, cx| this.basculer_infos(window, cx)))
             .on_action(cx.listener(|this, _: &ModeZen, window, cx| this.basculer_zen(window, cx)))
@@ -2702,6 +2743,7 @@ impl Render for Lecteur {
                 let t = anime("aide", oui(self.aide), 180);
                 d.when(t > 0., |d| d.child(panneau_aide(t, p, cx)))
             })
+            .children(self.bandeau_avis(p, cx))
             .map(|d| {
                 // Tant qu'une valeur bouge, l'image suivante est demandee.
                 let bouge = ANIMATIONS.with_borrow(|a| a.en_cours(std::time::Instant::now()));
@@ -2733,6 +2775,8 @@ fn main() {
             KeyBinding::new("ctrl-d", BasculerSignet, None),
             KeyBinding::new("ctrl-shift-o", AjouterDossier, None),
             KeyBinding::new("ctrl-i", BasculerInfos, None),
+            KeyBinding::new("ctrl-shift-s", CopieAnnotee, None),
+            KeyBinding::new("ctrl-shift-m", BasculerNotes, None),
             KeyBinding::new("ctrl-shift-l", ModeZen, None),
         ]);
         let bornes = match args.bornes {

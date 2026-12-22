@@ -27,7 +27,10 @@
 - Correction : la bulle d'aide du ruban et des boutons posés sur la page était noire sur noir.
 - Défilement bien plus léger : seules les pages proches de l'écran sont posées, et le panneau et la tranche ne se redessinent que s'ils changent. Une image se calcule en 2 ms environ au lieu de 12 sur un livre de 409 pages.
 - Correction : la molette sautait d'un cran à l'autre au lieu de glisser, et Ctrl + molette ne zoomait pas.
-- Le plan s'ouvre à l'endroit de la lecture et la suit : la ligne en cours est une pastille claire avec un trait de couleur, et les titres qui la contiennent restent bien lisibles.
+- Le plan s'ouvre à l'endroit de la lecture et la suit : la ligne en cours est une pastille claire, et les titres qui la contiennent restent bien lisibles.
+- Copie avec les notes (Ctrl+Maj+S) : surlignages, commentaires et rubans écrits dans une copie du PDF, visibles dans les autres lecteurs. L'original n'est jamais modifié.
+- Les commentaires ne coupent plus la page : elle rétrécit pour leur faire place, puis reprend sa taille. Un bouton (Ctrl+Maj+M) les masque ou les affiche.
+- La croix de la fenêtre ferme Yorg. Fermer le dernier onglet ramène à l'accueil.
 - Transitions douces : panneaux, onglets, menus, dossiers, survols, mode lecture, zoom et passage d'un document à l'autre. Réglage « Animations » dans Apparence.
 - Le zoom garde sous les yeux l'endroit qu'on lisait, au lieu de revenir en haut de la page. Ctrl et la molette zooment autour du pointeur.
 - Les flèches et la barre d'espace défilent en douceur, comme la molette.

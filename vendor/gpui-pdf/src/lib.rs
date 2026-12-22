@@ -2418,6 +2418,11 @@ impl PdfView {
         self.signets = signets;
         cx.notify();
     }
+    /// Ajout lecteur-pdf : largeur a l'ecran d'une rangee de pages, au zoom vise.
+    pub fn largeur_rangee(&self) -> f32 {
+        self.activer();
+        largeur_rangee(PAGE_WIDTH * self.zoom_factor())
+    }
     pub fn page_courante(&self) -> usize { self.current_page_index() }
 
     /// Toggle the table-of-contents (outline) panel.

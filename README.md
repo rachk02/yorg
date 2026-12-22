@@ -26,7 +26,7 @@ Dossiers suivis dépliables et fichiers ajoutés dans la barre latérale. L'accu
 
 ### Onglets
 
-Chaque PDF s'ouvre dans son onglet ; un document déjà ouvert revient au premier plan. Les onglets se déplacent à la souris et se ferment avec leur croix, un clic du milieu ou Ctrl+W. Seuls les deux derniers onglets quittés restent prêts en mémoire, sans leurs images : les autres se rouvrent à la page où vous les aviez laissés.
+Chaque PDF s'ouvre dans son onglet ; un document déjà ouvert revient au premier plan. Les onglets se déplacent à la souris et se ferment avec leur croix, un clic du milieu ou Ctrl+W ; fermer le dernier ramène à l'accueil, et la croix de la fenêtre ferme Yorg. Seuls les deux derniers onglets quittés restent prêts en mémoire, sans leurs images : les autres se rouvrent à la page où vous les aviez laissés.
 
 ### Lire
 
@@ -36,7 +36,7 @@ Défilement doux, sauts animés, recherche dans le document, zoom, mode lecture,
 
 ### Annoter
 
-Sélection de texte avec une barre d'actions : copier, copier avec la référence, surligner en 4 couleurs, rechercher, recherche web, traduire. Les commentaires s'écrivent dans la marge, en face du passage, ou se posent n'importe où dans la page. Un ruban en haut de la page la marque. Tout est gardé par document, à côté du PDF qui n'est pas modifié, et se copie en Markdown. Historique de navigation (Alt+Gauche, Alt+Droite).
+Sélection de texte avec une barre d'actions : copier, copier avec la référence, surligner en 4 couleurs, rechercher, recherche web, traduire. Les commentaires s'écrivent dans la marge, en face du passage, ou se posent n'importe où dans la page. Un ruban en haut de la page la marque. Tout est gardé par document, à côté du PDF qui n'est pas modifié, et se copie en Markdown. Un bouton masque ou affiche les commentaires. Pour les partager, « Copie avec les notes » (Ctrl+Maj+S) écrit une copie du PDF que les autres lecteurs affichent avec ses surlignages et ses commentaires. Historique de navigation (Alt+Gauche, Alt+Droite).
 
 ### Connaître le document
 

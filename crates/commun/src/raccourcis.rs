@@ -5,6 +5,8 @@ pub const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
     ("Fichiers et fenêtre", &[
         ("Ctrl+O", "Ouvrir des PDF (ils rejoignent la bibliothèque)"),
         ("Ctrl+Maj+O", "Ajouter un dossier à la bibliothèque"),
+        ("Ctrl+Maj+M", "Afficher ou masquer les commentaires"),
+        ("Ctrl+Maj+S", "Enregistrer une copie avec les notes"),
         ("Ctrl+W", "Fermer l'onglet (le dernier ramène à l'accueil)"),
         ("Ctrl+Tab / Ctrl+Maj+Tab", "Onglet suivant ou précédent"),
         ("Ctrl+B", "Afficher ou masquer la barre latérale"),

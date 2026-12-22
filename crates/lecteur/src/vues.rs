@@ -42,6 +42,9 @@ pub struct Vues {
     /// Ligne du plan deja amenee a l'ecran, et derniere ligne cliquee (ligne, page).
     plan_vu: Cell<Option<usize>>,
     plan_clic: Option<(usize, usize)>,
+    /// La page a-t-elle deja fait place a la marge, et le zoom (avant, apres) si elle a retreci.
+    marge_ouverte: bool,
+    zoom_marge: Option<(f32, f32)>,
     defil_ensemble: UniformListScrollHandle,
     apercu: Option<(usize, f32)>,
     bornes_tranche: Rc<Cell<Bounds<gpui::Pixels>>>,
@@ -57,7 +60,7 @@ impl Default for Vues {
     fn default() -> Self {
         Self {
             cote: BIBLIO, mise: 0, papier: 0, volet: false, ensemble: false, mini: Miniatures::default(),
-            defil_pages: UniformListScrollHandle::new(), defil_plan: UniformListScrollHandle::new(), plan_vu: Cell::new(None), plan_clic: None, defil_ensemble: UniformListScrollHandle::new(),
+            defil_pages: UniformListScrollHandle::new(), defil_plan: UniformListScrollHandle::new(), plan_vu: Cell::new(None), plan_clic: None, marge_ouverte: false, zoom_marge: None, defil_ensemble: UniformListScrollHandle::new(),
             apercu: None, bornes_tranche: Rc::default(), actif: None, champs: HashMap::new(), hauteurs: Rc::default(),
             pose: false, titres: HashMap::new(),
         }
@@ -81,6 +84,8 @@ impl Lecteur {
         self.vs.titres.clear();
         self.vs.plan_vu.set(None);
         self.vs.plan_clic = None;
+        self.vs.marge_ouverte = false;
+        self.vs.zoom_marge = None;
     }
 
     /// Affichage retenu pour ce document, sinon celui des parametres. Renvoie la rotation.
@@ -310,9 +315,8 @@ impl Lecteur {
                     .text_color(if choisi || parent || o.level == 0 { p.texte } else { p.texte_doux })
                     .when(choisi, |d| d.font_weight(FontWeight::SEMIBOLD))
                     .when(parent, |d| d.font_weight(FontWeight::MEDIUM))
-                    // Ou l'on en est : la meme pastille que le document ouvert, et un trait de couleur.
-                    .when(t > 0., |d| d.child(div().absolute().inset_0().rounded(px(7.)).bg(p.contenu.opacity(t)).when(t > 0.6, |d| d.shadow_sm())
-                        .child(div().absolute().left(px(3.)).top(px(8.)).bottom(px(8.)).w(px(3.)).rounded_full().bg(p.accent.opacity(t)))))
+                    // Ou l'on en est : la meme pastille que le document ouvert.
+                    .when(t > 0., |d| d.child(div().absolute().inset_0().rounded(px(7.)).bg(p.contenu.opacity(t)).when(t > 0.6, |d| d.shadow_sm())))
                     .child(div().flex_1().min_w_0().truncate().child(o.title));
                 match o.page {
                     Some(pg) => d.cursor_pointer().map(|d| if choisi { d } else { d.doux(cle, p.survol) })
@@ -365,8 +369,37 @@ impl Lecteur {
                     cx.notify();
                 })));
         }
-        l.child(div().px(px(10.)).pt(px(12.)).flex().child(bouton_texte("notes-copier", "Tout copier en Markdown", p)
-            .on_click(cx.listener(|this, _, _, cx| this.exporter_surlignages(cx))))).into_any_element()
+        l.child(div().px(px(10.)).pt(px(12.)).flex().flex_wrap().gap(px(6.))
+            .child(bouton_texte("notes-copie", "Enregistrer une copie du PDF", p)
+                .on_click(cx.listener(|this, _, window, cx| this.enregistrer_copie(window, cx))))
+            .child(bouton_texte("notes-copier", "Tout copier en Markdown", p)
+                .on_click(cx.listener(|this, _, _, cx| this.exporter_surlignages(cx))))).into_any_element()
+    }
+
+    /// Demande ou enregistrer, puis ecrit une copie du PDF qui porte les notes. L'original
+    /// n'est jamais modifie.
+    pub fn enregistrer_copie(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(source) = self.courant.clone().filter(|_| self.vue.is_some()) else { return };
+        if self.surlignages.is_empty() && self.signets.is_empty() {
+            self.avertir("Ce document n'a pas encore de surlignage, de commentaire ni de ruban.", None, cx);
+            return;
+        }
+        let rubans: Vec<(usize, String)> = self.signets.iter().map(|&p| (p, self.titre_ruban(p, cx).to_string())).collect();
+        let notes = self.surlignages.clone();
+        let nom = source.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let dossier = source.parent().map(|d| d.to_path_buf()).unwrap_or_default();
+        let choix = cx.prompt_for_new_path(&dossier, Some(&format!("{nom} (avec notes).pdf")));
+        cx.spawn_in(window, async move |this, cx| {
+            let Ok(Ok(Some(mut cible))) = choix.await else { return };
+            if !est_pdf(&cible) { let mut n = cible.into_os_string(); n.push(".pdf"); cible = n.into(); }
+            let f = cible.clone();
+            let r = cx.background_executor().spawn(async move { ecrire_copie(&source, &f, notes, rubans) }).await;
+            let _ = this.update(cx, |this, cx| match r {
+                Ok(0) => this.avertir("Copie enregistrée avec vos notes.", Some(cible), cx),
+                Ok(n) => this.avertir(format!("Copie enregistrée, mais {n} surlignage{} n'a pas été retrouvé dans le texte.", if n > 1 { "s" } else { "" }), Some(cible), cx),
+                Err(e) => this.avertir(e, None, cx),
+            });
+        }).detach();
     }
 
     // ---------- Vue d'ensemble ----------
@@ -628,7 +661,33 @@ impl Lecteur {
     pub fn marge_visible(&self, largeur: f32) -> f32 {
         let assez = largeur > if self.vs.mise >= 2 { 1050. } else { 800. };
         let notes = self.surlignages.iter().any(|s| !s.note.is_empty() || self.vs.actif == Some(s.id));
-        anime("marge", oui(assez && notes && self.vue.is_some()), 240)
+        anime("marge", oui(self.reglages.notes && assez && notes && self.vue.is_some()), 240)
+    }
+    pub fn a_des_commentaires(&self) -> bool { self.surlignages.iter().any(|s| !s.note.is_empty()) }
+    pub fn basculer_notes(&mut self, cx: &mut Context<Self>) {
+        self.reglages.notes = !self.reglages.notes;
+        ecrire_reglages(&self.reglages);
+        cx.notify();
+    }
+    /// La marge ne doit pas couper la page : si la place manque, la page retrecit quand la
+    /// marge s'ouvre et reprend sa taille quand elle se ferme (sauf si on a zoome entre-temps).
+    pub fn faire_place(&mut self, ouverte: bool, largeur: f32, cx: &mut Context<Self>) {
+        if ouverte == self.vs.marge_ouverte || self.reprise.is_some() || self.zoom_en_attente || self.precedente.is_some() { return; }
+        let Some(v) = self.vue.clone().filter(|v| v.read(cx).is_loaded()) else { return };
+        self.vs.marge_ouverte = ouverte;
+        let (zoom, rangee, suit) = { let v = v.read(cx); (v.zoom_factor(), v.largeur_rangee(), v.fits_width() || v.fits_page()) };
+        // Un zoom ajuste a la fenetre suit deja la place disponible.
+        if suit { self.vs.zoom_marge = None; return; }
+        if ouverte {
+            let place = largeur - 2. * self.marge() - L_TRANCHE - L_MARGE - 26.;
+            if rangee > place && place > 200. {
+                let z = zoom * place / rangee;
+                self.vs.zoom_marge = Some((zoom, z));
+                cx.defer(move |cx| v.update(cx, |v, cx| v.set_zoom(z, cx)));
+            }
+        } else if let Some((avant, _)) = self.vs.zoom_marge.take().filter(|z| (z.1 - zoom).abs() < 0.01) {
+            cx.defer(move |cx| v.update(cx, |v, cx| v.set_zoom(avant, cx)));
+        }
     }
     pub fn marge_notes(&mut self, t: f32, p: Pal, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let v = self.vue.clone()?;
@@ -758,6 +817,8 @@ impl Lecteur {
             droite = droite
                 .child(bouton_icone("commenter", "i/commentaire.svg", self.vs.pose, "Commenter : cliquez ensuite dans la page", p)
                     .on_click(cx.listener(|this, _, _, cx| { let o = !this.vs.pose; this.armer_pose(o, cx); })))
+                .when(self.a_des_commentaires(), |d| d.child(bouton_icone("marge", "i/marge.svg", false, if self.reglages.notes { "Masquer les commentaires (Ctrl+Maj+M)" } else { "Afficher les commentaires (Ctrl+Maj+M)" }, p)
+                    .on_click(cx.listener(|this, _, _, cx| this.basculer_notes(cx)))))
                 .child(bouton_icone("recherche", "i/recherche.svg", e.recherche, "Rechercher (Ctrl+F)", p).on_click(sur_vue(|v, cx| v.toggle_search(cx), cx)))
                 .child(div().id("affichage").size(px(28.)).rounded(px(7.)).flex().flex_none().items_center().justify_center().cursor_pointer()
                     .map(|d| if volet { d.bg(p.actif) } else { d.doux("affichage", p.survol) })
@@ -769,6 +830,41 @@ impl Lecteur {
         }
         div().h(px(HAUT_OUTILS)).flex_none().w_full().flex().items_center().px(px(8.)).bg(p.laterale).child(gauche).child(milieu).child(droite).into_any_element()
     }
+}
+
+/// Ecrit la copie annotee ; renvoie le nombre de passages introuvables. Le fichier n'apparait
+/// a sa place qu'une fois complet et relu.
+fn ecrire_copie(source: &std::path::Path, cible: &std::path::Path, notes: Vec<Surlignage>, rubans: Vec<(usize, String)>) -> Result<usize, String> {
+    let meme = |a: &std::path::Path, b: &std::path::Path| matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b);
+    if meme(source, cible) { return Err("Choisissez un autre nom : l'original n'est jamais remplacé.".into()); }
+    let octets = fs::read(source).map_err(|e| format!("Le PDF n'a pas pu être lu ({e})."))?;
+    let doc = gpui_pdf::parse(Arc::new(octets.clone())).map_err(|_| "Ce PDF n'a pas pu être relu pour en faire une copie.".to_string())?;
+    let pages = gpui_pdf::page_dims(&doc);
+    let mut textes: HashMap<usize, Option<gpui_pdf::PageText>> = HashMap::new();
+    let mut perdus = 0;
+    let marques: Vec<copie::Marque> = notes.into_iter().filter_map(|s| {
+        let libre = s.citation.is_empty();
+        let rects: Vec<[f32; 4]> = if libre {
+            vec![[s.x, s.y, 0., 0.]]
+        } else {
+            let t = textes.entry(s.page).or_insert_with(|| gpui_pdf::extract_page_text(&doc, s.page));
+            t.as_ref().map(|t| t.locate(&s.citation, s.occurrence).into_iter().map(|r| [r.x, r.y, r.w, r.h]).collect()).unwrap_or_default()
+        };
+        if rects.is_empty() { perdus += 1; return None; }
+        let couleur = PdfView::COULEURS_SURLIGNAGE.iter().find(|c| c.0 == s.couleur).map_or(0xf5c518, |c| c.1);
+        Some(copie::Marque { id: s.id, page: s.page, couleur, rects, note: s.note, libre })
+    }).collect();
+    let sortie = copie::copie_annotee(octets, &marques, &rubans, &copie::maintenant())?;
+    let sortie = Arc::new(sortie);
+    // Relue avant d'etre posee : une copie abimee ne doit jamais remplacer un bon fichier.
+    if gpui_pdf::parse(sortie.clone()).ok().map(|d| gpui_pdf::page_dims(&d).len()) != Some(pages.len()) {
+        return Err("La copie n'a pas pu être vérifiée ; rien n'a été enregistré.".into());
+    }
+    let ecrit = |e: std::io::Error| format!("La copie n'a pas pu être enregistrée ({e}).");
+    let provisoire = cible.with_extension("pdf.partiel");
+    fs::write(&provisoire, sortie.as_slice()).map_err(ecrit)?;
+    fs::rename(&provisoire, cible).map_err(|e| { let _ = fs::remove_file(&provisoire); ecrit(e) })?;
+    Ok(perdus)
 }
 
 pub fn h_ruban() -> Hsla { h(RUBAN) }

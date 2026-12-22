@@ -7,6 +7,7 @@ Yorg s'appuie sur ces projets. Leurs licences sont relevées dans leurs fichiers
 | [gpui-pdf](https://github.com/packetThrower/gpui-pdf) 0.8.3 | Vue PDF du lecteur. Copie **modifiée** dans `vendor/gpui-pdf` (défilement doux, sélection et surlignages, rotation, une ou deux pages, filtres de couleur, infos du document, couverture). | MIT (voir `vendor/gpui-pdf/LICENSE`) |
 | gpui (`gpui-pre` 0.3.16) et `gpui-pre-platform` | Interface du lecteur | Apache-2.0 |
 | hayro 0.9 et hayro-syntax | Lecture et rendu des PDF, en Rust | Apache-2.0 OU MIT |
+| [lopdf](https://github.com/J-F-Liu/lopdf) 0.47 | Écriture des notes dans une copie du PDF | MIT |
 | [Hugeicons Free](https://hugeicons.com) 4.5.1 | La plupart des icônes de l'interface (`assets/icones`), trait adapté | MIT (voir `assets/icones/LICENCE-hugeicons.txt`) |
 | [Quiet](https://github.com/s1dashu/quiet-md) | Icônes `dossier`, `chevron-d` et `web`, dessinées par le projet Quiet et couvertes par sa licence | MIT (voir `assets/icones/LICENCE-quiet.txt`) |
 | [Lucide](https://lucide.dev) | Icônes `clavier` et `sommaire`, flèches de rotation | ISC (voir `assets/icones/LICENCE-lucide.txt`) |
