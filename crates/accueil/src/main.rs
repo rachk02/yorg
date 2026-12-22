@@ -24,6 +24,9 @@ const CODE_RETOUR: u32 = 10; // le visualiseur rend la main a la coquille
 
 // ---------- Utilitaires ----------
 fn w(s: &str) -> Vec<u16> { s.encode_utf16().chain(Some(0)).collect() }
+/// Couleur pleine (0xRRGGBB) pour GDI+. Une teinte de la palette deja transparente (survol,
+/// actif, bordure) deviendrait un aplat noir : l'erreur est signalee dans les essais.
+fn opaque(c: u32) -> u32 { debug_assert!(c >> 24 == 0, "teinte transparente prise pour une couleur pleine"); 0xff000000 | c }
 fn rgb(c: u32) -> u32 { ((c & 0xff) << 16) | (c & 0xff00) | ((c >> 16) & 0xff) } // 0xRRGGBB -> COLORREF
 
 #[derive(Clone, Copy)]
@@ -352,7 +355,7 @@ fn bouton_progres(g: *mut c_void, dc: HDC, r: RECT, part: f32, libelle: &str, po
         SaveDC(dc);
         IntersectClipRect(dc, r.left, haut, x, bas);
         GdipSetClipRectI(g, r.left, haut, x - r.left, bas - haut, 0);
-        arrondi(g, r, rayon, 0xff000000 | p.texte);
+        arrondi(g, r, rayon, opaque(p.texte));
         texte(dc, libelle, r, police, p.contenu, format);
         RestoreDC(dc, -1);
         GdipSetClipRectI(g, clip.left, clip.top, clip.right - clip.left, clip.bottom - clip.top, 0);
@@ -547,7 +550,7 @@ impl App {
             GdipSetPixelOffsetMode(g, 4);
             GdipSetInterpolationMode(g, 7);
         }
-        let argb = |c: u32| 0xff000000 | c;
+        let argb = opaque;
         let accent = if self.sombre { 0xffd6a9c8 } else { 0xff4a2f44u32 };
         let f_norm = police(s(13), false);
         let f_gras = police(s(13), true);
@@ -896,7 +899,7 @@ impl App {
         let dpi = self.dpi;
         let s = move |v: i32| v * dpi / 96;
         let survol = self.survol;
-        let argb = |c: u32| 0xff000000 | c;
+        let argb = opaque;
         arrondi(g, rc(pn.left - 1, pn.top, pn.right + 1, pn.bottom + s(4)), s(14) as f32, 0x1a000000);
         arrondi(g, pn, s(13) as f32, p.bordure);
         let int = rc(pn.left + 1, pn.top + 1, pn.right - 1, pn.bottom - 1);

@@ -2824,9 +2824,8 @@ impl PdfView {
             let text = text.clone();
             cx.new(move |_| Tip {
                 text,
-                fg: s.header_fg,
-                bg: solid(s.bg),
-                border: s.border,
+                fg: solid(s.surface),
+                bg: solid(s.header_fg),
             })
             .into()
         }
@@ -4190,7 +4189,10 @@ fn loading(style: PdfStyle) -> impl IntoElement {
 /// `c` at full opacity: floating surfaces (tooltips, the popover stack, the
 /// scroll-to-top button) take the viewer background without its alpha, so a
 /// host with a translucent viewer still gets readable popovers.
+///
+/// Ajout lecteur-pdf : une teinte presque transparente (noir a 5 %) deviendrait un aplat noir.
 fn solid(c: Hsla) -> Hsla {
+    debug_assert!(c.a > 0.5, "teinte transparente prise pour une couleur pleine");
     Hsla { a: 1.0, ..c }
 }
 
@@ -4200,7 +4202,6 @@ struct Tip {
     text: SharedString,
     fg: Hsla,
     bg: Hsla,
-    border: Hsla,
 }
 
 impl Render for Tip {
@@ -4214,14 +4215,12 @@ impl Render for Tip {
         }
         div().pt(px(22.0)).child(
             div()
-                .px(px(6.0))
-                .py(px(2.0))
-                .rounded(px(4.0))
-                .border_1()
-                .border_color(self.border)
+                .px(px(8.0))
+                .py(px(4.0))
+                .rounded(px(6.0))
                 .bg(self.bg)
                 .text_color(self.fg)
-                .text_size(px(11.0))
+                .text_size(px(12.0))
                 .child(self.text.clone()),
         )
     }

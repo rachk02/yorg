@@ -388,15 +388,18 @@ impl Lecteur {
         // (distance au bord droit, haut, largeur, hauteur, couleur) : une seule passe de dessin.
         let mut barres: Vec<(f32, f32, f32, f32, Hsla)> = Vec::with_capacity(160);
         let souris = self.vs.apercu.map(|a| a.1);
+        // Ou l'on en est : un repere epais, dans l'encre qui tranche le plus sur le fond du theme.
+        let repere = anime("tranche-repere", y(e.page.saturating_sub(1) as f32), 160);
         // Beaucoup de pages : un trait pour plusieurs. Peu de pages : quelques traits par page.
         let (saut, sous) = if pas < 5. { ((5. / pas).ceil() as usize, 1) } else { (1, ((pas / 7.) as usize).clamp(1, 6)) };
         for i in (0..n).step_by(saut) {
-            let ici = vise.is_none() && i + saut > e.pages.0 && i <= e.pages.1;
             let c = chapitres.range(i..i + saut).next().is_some();
             for s in 0..sous {
                 let haut = y(i as f32 + s as f32 / sous as f32);
+                // De l'air autour du repere : il se lit d'un coup d'oeil.
+                if (haut - repere).abs() < 5. { continue; }
                 // Sous la souris, les traits s'allongent en vague, sans rien a animer.
-                let t = if ici { 1. } else { souris.map_or(0., |m| (1. - (haut - m).abs() / 22.).max(0.)) };
+                let t = souris.map_or(0., |m| (1. - (haut - m).abs() / 22.).max(0.));
                 let l = if c && s == 0 { 18. } else { 12. };
                 barres.push((9., haut, l + (23. - l) * t * t, 1., p.texte.opacity(if c && s == 0 { 0.6 } else { 0.24 } + 0.4 * t)));
             }
@@ -404,6 +407,7 @@ impl Lecteur {
         for &s in &self.signets {
             barres.push((8., y(s as f32) + 1., 20., 7., h_ruban()));
         }
+        barres.push((7., repere - 1., 27., 3., encre_sur(p.fond_pages)));
         for s in &self.surlignages {
             d = d.child(div().absolute().right(px(2.)).top(px(y(s.page as f32 + s.y.clamp(0., 0.98)) - 2.)).child(pastille(couleur_surlignage(&s.couleur), 5.)));
         }
@@ -684,15 +688,17 @@ impl Lecteur {
         let recherche = anime("recherche", oui(etat.as_ref().is_some_and(|e| e.recherche)), 220);
         let l_recherche = (largeur - 330.).clamp(200., 340.);
         let place = largeur - l_recherche * recherche;
-        let titre = match (&etat, &self.courant) {
-            (Some(e), _) if e.charge && self.vs.ensemble => format!("{} pages", e.total).into(),
-            (Some(e), Some(c)) if e.charge => self.chapitre(e.pages.1, cx).unwrap_or_else(|| c.parent().map(nom_affiche).unwrap_or_default().into()),
-            _ => SharedString::default(),
-        };
-        // Le chapitre, a gauche, sert aussi a deplacer la fenetre.
-        let gauche = div().flex_1().flex_basis(px(0.)).min_w_0().h_full().flex().items_center().pl(px(8.)).pr(px(10.)).overflow_hidden()
-            .window_control_area(WindowControlArea::Drag)
-            .when(place > 460., |d| d.child(div().min_w_0().truncate().text_color(p.texte_doux).child(titre)));
+        let chapitre = etat.as_ref().filter(|e| e.charge && !self.vs.ensemble && place > 460.).and_then(|e| self.chapitre(e.pages.1, cx));
+        // Le chapitre ouvre le plan ; son icone est sous celle du panneau, son texte sous l'onglet.
+        // Le reste de la place sert a deplacer la fenetre.
+        let gauche = div().flex_1().flex_basis(px(0.)).min_w_0().h_full().flex().items_center().pr(px(10.)).overflow_hidden()
+            .when_some(chapitre, |d, titre| d.child(div().id("chapitre").min_w_0().h(px(28.)).pl(px(5.)).pr(px(9.)).flex().items_center().gap(px(11.)).rounded(px(7.)).cursor_pointer()
+                .doux("chapitre", p.survol)
+                .child(icone("i/sommaire.svg", p.texte, 18.))
+                .child(div().min_w_0().truncate().text_color(p.texte_doux).child(titre))
+                .tooltip(move |_, cx| cx.new(|_| Bulle("Chapitre en cours : ouvrir le plan".into(), p)).into())
+                .on_click(cx.listener(|this, _, _, cx| { this.barre = true; this.montrer_panneau(PLAN, cx); }))))
+            .child(div().flex_1().h_full().window_control_area(WindowControlArea::Drag));
         let mut milieu = div().flex().flex_none().items_center().gap(px(2.));
         let mut droite = div().flex_1().flex_basis(px(0.)).flex().items_center().justify_end().gap(px(3.));
         if let Some(e) = etat.as_ref().filter(|e| e.charge) {
@@ -735,8 +741,28 @@ impl Lecteur {
                 .child(bouton_icone("menu", "i/menu.svg", self.menu, "Plus d'outils", p)
                     .on_click(cx.listener(|this, _, _, cx| { this.menu = !this.menu; this.vs.volet = false; cx.notify(); })));
         }
-        div().h(px(HAUT_OUTILS)).flex_none().w_full().flex().items_center().px(px(8.)).child(gauche).child(milieu).child(droite).into_any_element()
+        div().h(px(HAUT_OUTILS)).flex_none().w_full().flex().items_center().px(px(8.)).bg(p.laterale).child(gauche).child(milieu).child(droite).into_any_element()
     }
 }
 
 pub fn h_ruban() -> Hsla { h(RUBAN) }
+
+/// Presque noir sur un fond clair, blanc sur un fond sombre, quelle que soit sa teinte :
+/// c'est la luminance percue qui decide (un jaune vif est clair, un bleu vif est sombre).
+fn encre_sur(fond: Hsla) -> Hsla {
+    let c = fond.to_rgb();
+    let lin = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+    let lum = 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
+    if lum > 0.18 { h(0x111214) } else { h(0xffffff) }
+}
+
+#[cfg(test)]
+mod essais {
+    use super::*;
+    #[test]
+    fn l_encre_tranche_sur_le_fond() {
+        let (noir, blanc) = (h(0x111214), h(0xffffff));
+        for clair in [0xffffff, 0xf4f4f5, 0xe9d6b3, 0xffe000] { assert_eq!(encre_sur(h(clair)), noir); }
+        for sombre in [0x1a1c1e, 0x000000, 0x1020c0, 0x4a2f44] { assert_eq!(encre_sur(h(sombre)), blanc); }
+    }
+}

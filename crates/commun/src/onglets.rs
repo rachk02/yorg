@@ -105,10 +105,9 @@ impl<V> Onglets<V> {
         std::mem::take(&mut self.liste).into_iter().filter_map(|o| o.vue).collect()
     }
 
-    /// Titres affichés : le nom sans extension, suivi du dossier si deux onglets ont le même.
+    /// Titres affichés : le nom lisible du fichier, suivi du dossier si deux onglets ont le même.
     pub fn titres(&self) -> Vec<String> {
-        let nom = |p: &Path| p.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-        let noms: Vec<String> = self.liste.iter().map(|o| nom(&o.chemin)).collect();
+        let noms: Vec<String> = self.liste.iter().map(|o| crate::fiches::nom_lisible(&o.chemin)).collect();
         self.liste.iter().zip(&noms).map(|(o, n)| {
             let double = noms.iter().filter(|m| m.to_lowercase() == n.to_lowercase()).count() > 1;
             match o.chemin.parent().and_then(|d| d.file_name()) {

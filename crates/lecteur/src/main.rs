@@ -1807,16 +1807,16 @@ impl Lecteur {
     }
 
     fn barre_onglets(&self, p: Pal, maximisee: bool, rayon: f32, cx: &mut Context<Self>) -> impl IntoElement {
-        // L'onglet actif a la couleur du contenu et s'y raccorde ; les autres restent discrets.
+        // L'onglet actif est une pastille claire, comme dans le panneau de gauche ; les autres restent discrets.
         // `t` : 0 a l'arrivee (ou au depart), 1 en place ; `choisi` : 1 pour l'onglet actif.
         let onglet = |id: gpui::ElementId, groupe: SharedString, ico: &'static str, nom: SharedString, choisi: f32, t: f32| {
             let dessus = survol(&groupe) * (1. - choisi);
-            div().id(id).group(groupe.clone()).relative().flex().items_center().gap(px(7.)).pl(px(10.)).pr(px(6.)).pb(px(2.))
-                .h(px(HAUT - 6.)).w(px(190. * t)).min_w(px(110. * t)).flex_shrink(1.).cursor_pointer()
+            div().id(id).group(groupe.clone()).relative().flex().items_center().gap(px(7.)).pl(px(10.)).pr(px(6.))
+                .h(px(HAUT - 10.)).w(px(190. * t)).min_w(px(110. * t)).flex_shrink(1.).cursor_pointer()
                 .when(t < 1., |d| d.opacity(t).overflow_hidden())
                 .suivre_survol(groupe.to_string())
-                .when(dessus > 0., |d| d.child(div().absolute().top(px(1.)).bottom(px(4.)).left_0().right_0().rounded(px(7.)).bg(p.actif.opacity(dessus))))
-                .when(choisi > 0., |d| d.child(div().absolute().inset_0().rounded_t(px(9.)).bg(p.contenu.opacity(choisi))))
+                .when(dessus > 0., |d| d.child(div().absolute().inset_0().rounded(px(7.)).bg(p.actif.opacity(dessus))))
+                .when(choisi > 0., |d| d.child(div().absolute().inset_0().rounded(px(7.)).bg(p.contenu.opacity(choisi)).when(choisi > 0.6, |d| d.shadow_sm())))
                 .child(icone(ico, if choisi > 0.5 { p.texte } else { p.texte_doux }, 18.))
                 .child(div().flex_1().min_w_0().truncate().text_color(if choisi > 0.5 { p.texte } else { p.texte_doux }).child(nom))
         };
@@ -1833,7 +1833,7 @@ impl Lecteur {
                 .child(icone("i/croix.svg", p.texte, 14.))
                 .tooltip(move |_, cx| cx.new(|_| Bulle(bulle.into(), p)).into())
         };
-        let mut liste = div().id("onglets").flex().items_end().gap(px(3.)).h_full().min_w_0().flex_shrink(1.)
+        let mut liste = div().id("onglets").flex().items_center().gap(px(3.)).px(px(2.)).h_full().min_w_0().flex_shrink(1.)
             .overflow_x_scroll().track_scroll(&self.defil_onglets);
         for (i, (o, titre)) in self.onglets.liste().iter().zip(self.onglets.titres()).enumerate() {
             let actif = !self.panneau_reglages && self.courant.as_ref() == Some(&o.chemin);
@@ -2657,7 +2657,7 @@ impl Render for Lecteur {
                             // Mode lecture : la barre du haut redescend par-dessus quand la souris
                             // touche le haut de la fenetre.
                             .when(zen && t_barre > 0., |d| d.child(
-                                div().absolute().top(px((t_barre - 1.) * (HAUT + HAUT_OUTILS))).left_0().right_0().bg(p.contenu)
+                                div().absolute().top(px((t_barre - 1.) * (HAUT + HAUT_OUTILS))).left_0().right_0().bg(p.laterale)
                                     .border_b_1().border_color(p.bordure).shadow_md()
                                     .child(self.barre_haut(p, maximisee, 0., largeur, cx)),
                             )),
