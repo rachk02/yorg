@@ -5,7 +5,8 @@ pub const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
     ("Fichiers et fenêtre", &[
         ("Ctrl+O", "Ouvrir des PDF (ils rejoignent la bibliothèque)"),
         ("Ctrl+Maj+O", "Ajouter un dossier à la bibliothèque"),
-        ("Ctrl+W", "Fermer le document"),
+        ("Ctrl+W", "Fermer l'onglet (le dernier ramène à l'accueil)"),
+        ("Ctrl+Tab / Ctrl+Maj+Tab", "Onglet suivant ou précédent"),
         ("Ctrl+B", "Afficher ou masquer la barre latérale"),
         ("F11", "Plein écran"),
         ("Ctrl+Maj+L", "Mode lecture (Échap pour sortir)"),
@@ -25,11 +26,12 @@ pub const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
     ]),
     ("Zoom et affichage", &[
         ("+ / -", "Zoom avant ou arrière"),
+        ("Ctrl+Molette", "Zoom autour du pointeur"),
         ("Ctrl+0", "Zoom 100 %"),
         ("W", "Ajuster à la largeur"),
         ("P", "Page entière"),
-        ("R", "Tourner d'un quart de tour"),
-        ("T", "Table des matières"),
+        ("R / Maj+R", "Tourner de 90° à droite ou à gauche"),
+        ("T", "Plan du document"),
     ]),
     ("Recherche et sélection", &[
         ("Ctrl+F", "Rechercher dans le document"),
@@ -39,8 +41,8 @@ pub const RACCOURCIS: &[(&str, &[(&str, &str)])] = &[
         ("Ctrl+C", "Copier la sélection"),
         ("Échap", "Effacer la sélection, fermer la recherche"),
     ]),
-    ("Signets", &[
-        ("Ctrl+D", "Ajouter ou retirer un signet sur la page"),
+    ("Rubans", &[
+        ("Ctrl+D", "Poser ou retirer le ruban de la page"),
     ]),
 ];
 

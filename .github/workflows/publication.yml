@@ -43,7 +43,7 @@ jobs:
         run: |
           $v = $env:VERSION
           New-Item -ItemType Directory dist, portable | Out-Null
-          Copy-Item target\release\Yorg.exe, target\release\visualiseur.exe, LICENSE, THIRD_PARTY.md, assets\icones\LICENCE-lucide.txt portable\
+          Copy-Item target\release\Yorg.exe, target\release\visualiseur.exe, LICENSE, THIRD_PARTY.md, assets\icones\LICENCE-*.txt portable\
           Compress-Archive portable\* "dist\yorg-$v-windows-x64-portable.zip"
           Copy-Item "target\installateur\yorg-$v-windows-x64-setup.exe" dist\
           Push-Location dist

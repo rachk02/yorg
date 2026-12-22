@@ -16,7 +16,7 @@ Start-Sleep -Milliseconds 500
 
 Copy-Item target\release\Yorg.exe (Join-Path $dest 'Yorg.exe') -Force
 Copy-Item target\release\visualiseur.exe (Join-Path $dest 'visualiseur.exe') -Force
-Copy-Item assets\icones\LICENCE-lucide.txt (Join-Path $dest 'LICENCE-lucide.txt') -Force
+Copy-Item assets\icones\LICENCE-*.txt $dest -Force
 
 $menu = Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Yorg.lnk'
 $ws = New-Object -ComObject WScript.Shell

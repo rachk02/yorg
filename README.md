@@ -24,21 +24,25 @@ Les captures de ce dépôt montrent des fichiers de test.
 
 Dossiers suivis dépliables et fichiers ajoutés dans la barre latérale. L'accueil range les documents en grille de couvertures : **En cours**, **À lire**, **Terminés**, avec un panneau de détails et la progression de lecture.
 
+### Onglets
+
+Chaque PDF s'ouvre dans son onglet ; un document déjà ouvert revient au premier plan. Les onglets se déplacent à la souris et se ferment avec leur croix, un clic du milieu ou Ctrl+W. Seuls les deux derniers onglets quittés restent prêts en mémoire, sans leurs images : les autres se rouvrent à la page où vous les aviez laissés.
+
 ### Lire
 
-Défilement doux, sauts animés (retour en haut, signets, pages, historique, recherche), table des matières, recherche dans le document, une page, deux pages ou défilement continu, rotation, zoom, mode lecture, plein écran. Les pages se règlent en couleur : normale, sépia, sombre ou chaude. Le grain, réglable dans « Couleur et grain », s'applique au cadre de la fenêtre et non aux pages.
+Défilement doux, sauts animés, recherche dans le document, zoom, mode lecture, plein écran. Le bouton Affichage propose une page, deux pages, un livre qui se feuillette ou toutes les pages d'un coup d'œil ; le choix, la rotation et la couleur des pages sont retenus pour chaque document. À gauche, un seul panneau réunit la bibliothèque, les miniatures, le plan et les notes. À droite, la tranche du livre montre les chapitres, les rubans et les commentaires, avec un aperçu de la page au survol. Les pages se règlent en couleur : normale, sépia, sombre ou chaude. Le grain, réglable dans « Couleur et grain », s'applique au cadre de la fenêtre et non aux pages.
 
-[![Lecture d'un document dans Yorg, avec un passage surligné](docs/captures/lecture.png)](docs/captures/lecture.png)
+[![Lecture d'un document dans Yorg, avec un ruban, un passage surligné et un commentaire dans la marge](docs/captures/lecture.png)](docs/captures/lecture.png)
 
 ### Annoter
 
-Sélection de texte avec une barre d'actions : copier, copier avec la référence, surligner en 4 couleurs, rechercher, recherche web, traduire. Les surlignages sont gardés par document et copiables en Markdown. Signets par page et historique de navigation (Alt+Gauche, Alt+Droite).
+Sélection de texte avec une barre d'actions : copier, copier avec la référence, surligner en 4 couleurs, rechercher, recherche web, traduire. Les commentaires s'écrivent dans la marge, en face du passage, ou se posent n'importe où dans la page. Un ruban en haut de la page la marque. Tout est gardé par document, à côté du PDF qui n'est pas modifié, et se copie en Markdown. Historique de navigation (Alt+Gauche, Alt+Droite).
 
 ### Connaître le document
 
-Le panneau d'infos (Ctrl+I) réunit les métadonnées, la progression, les signets et les surlignages.
+Le panneau d'infos (Ctrl+I) réunit les métadonnées et la progression.
 
-[![Panneau d'infos du document : métadonnées, progression, signets et surlignages](docs/captures/infos.png)](docs/captures/infos.png)
+[![Panneau d'infos du document : métadonnées et progression](docs/captures/infos.png)](docs/captures/infos.png)
 
 ### Régler
 
@@ -58,7 +62,8 @@ F1 affiche la liste dans l'application.
 | --- | --- |
 | Ctrl+O | Ouvrir des PDF (ils rejoignent la bibliothèque) |
 | Ctrl+Maj+O | Ajouter un dossier à la bibliothèque |
-| Ctrl+W | Fermer le document |
+| Ctrl+W | Fermer l'onglet (le dernier ramène à l'accueil) |
+| Ctrl+Tab, Ctrl+Maj+Tab | Onglet suivant ou précédent |
 | Ctrl+B | Afficher ou masquer la barre latérale |
 | F11 | Plein écran |
 | Ctrl+Maj+L | Mode lecture (Échap pour sortir) |
@@ -84,10 +89,10 @@ F1 affiche la liste dans l'application.
 | Touches | Action |
 | --- | --- |
 | +, - | Zoom avant ou arrière |
-| Ctrl+0 | Zoom 100 % |
+| Ctrl+Molette, Ctrl+0 | Zoom autour du pointeur, zoom 100 % |
 | W | Ajuster à la largeur |
 | P | Page entière |
-| R | Tourner d'un quart de tour |
+| R | Tourner de 90 degrés à droite (Maj+R : à gauche) |
 | T | Table des matières |
 
 **Recherche et sélection**
@@ -101,11 +106,11 @@ F1 affiche la liste dans l'application.
 | Ctrl+C | Copier la sélection |
 | Échap | Effacer la sélection, fermer la recherche |
 
-**Signets**
+**Rubans**
 
 | Touches | Action |
 | --- | --- |
-| Ctrl+D | Ajouter ou retirer un signet sur la page |
+| Ctrl+D | Poser ou retirer le ruban de la page |
 
 ## Mémoire
 
@@ -123,7 +128,7 @@ Taille des exécutables : `Yorg.exe` 768 000 octets, `visualiseur.exe` 17 150 97
 ## Où sont vos fichiers
 
 - Vos PDF restent là où ils sont : Yorg ne les copie pas et ne les déplace pas.
-- La bibliothèque, les positions de lecture, les signets, les surlignages (dossier `surlignages`), les couvertures (dossier `couvertures`) et les réglages sont dans `%APPDATA%\LecteurPDF`.
+- La bibliothèque, les positions de lecture, les rubans, les surlignages et commentaires (dossier \`surlignages\`), les couvertures (dossier `couvertures`) et les réglages sont dans `%APPDATA%\LecteurPDF`.
 - Retirer un document de la bibliothèque ne supprime jamais le fichier.
 
 ## Confidentialité
@@ -176,7 +181,7 @@ Le détail des versions est dans [CHANGELOG.md](CHANGELOG.md).
 
 **Yorg envoie-t-il des données quelque part ?** Non. Voir la section Confidentialité.
 
-**Où sont mes surlignages et mes signets ?** Dans `%APPDATA%\LecteurPDF`, par document.
+**Où sont mes surlignages, mes commentaires et mes rubans ?** Dans `%APPDATA%\LecteurPDF`, par document.
 
 **Comment compiler Yorg ?** Voir « Compiler depuis les sources ».
 
@@ -198,4 +203,4 @@ Le détail des versions est dans [CHANGELOG.md](CHANGELOG.md).
 
 Yorg est publié sous licence **GNU GPL version 3** : voir [LICENSE](LICENSE). Éditeur : Mcarre.
 
-Yorg s'appuie sur d'autres projets, listés dans [THIRD_PARTY.md](THIRD_PARTY.md). En particulier, `vendor/gpui-pdf` est une copie **modifiée** de [gpui-pdf](https://github.com/packetThrower/gpui-pdf), sous licence MIT (voir `vendor/gpui-pdf/LICENSE`), et les icônes viennent de [Lucide](https://lucide.dev), sous licence ISC (voir `assets/icones/LICENCE-lucide.txt`).
+Yorg s'appuie sur d'autres projets, listés dans [THIRD_PARTY.md](THIRD_PARTY.md). En particulier, `vendor/gpui-pdf` est une copie **modifiée** de [gpui-pdf](https://github.com/packetThrower/gpui-pdf), sous licence MIT (voir `vendor/gpui-pdf/LICENSE`), et les icônes viennent de [Hugeicons\](https://hugeicons.com) et de [Quiet\](https://github.com/s1dashu/quiet-md), sous licence MIT, et de [Lucide](https://lucide.dev), sous licence ISC (voir `assets/icones/LICENCE-lucide.txt`).

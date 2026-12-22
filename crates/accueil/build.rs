@@ -18,7 +18,7 @@ fn main() {
         let arbre = resvg::usvg::Tree::from_data(&data, &opt).expect("svg");
         for &t in TAILLES {
             let mut pm = resvg::tiny_skia::Pixmap::new(t, t).unwrap();
-            let k = t as f32 / 24.0;
+            let k = t as f32 / arbre.size().width();
             resvg::render(&arbre, resvg::tiny_skia::Transform::from_scale(k, k), &mut pm.as_mut());
             let alpha: Vec<String> = pm.data().chunks(4).map(|p| p[3].to_string()).collect();
             out += &format!("    (\"{nom}\", {t}, &[{}]),\n", alpha.join(","));

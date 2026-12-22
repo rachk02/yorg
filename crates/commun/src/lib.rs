@@ -1,9 +1,11 @@
 //! Code commun a l'accueil (Win32) et au lecteur (GPUI) de Yorg, sans aucune dependance :
-//! reglages et theme (couleurs, grain), bibliotheque de documents et liste des raccourcis.
+//! reglages et theme (couleurs, grain), bibliotheque de documents, onglets et liste des raccourcis.
 
 pub mod bibliotheque;
+pub mod onglets;
 pub mod raccourcis;
 pub mod theme;
+pub mod transitions;
 
 /// Numéro de version de Yorg (celui de Cargo.toml).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

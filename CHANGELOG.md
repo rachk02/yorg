@@ -1,5 +1,24 @@
 # Historique des versions
 
+## À venir
+
+- Onglets, comme Quiet : chaque PDF a le sien, avec déplacement à la souris, clic du milieu, Ctrl+W, Ctrl+Tab et Ctrl+Maj+Tab. Ouvrir plusieurs fichiers ouvre plusieurs onglets.
+- Barre du haut refaite : les onglets et les boutons de la fenêtre, puis le dossier, le document et ses outils sur une seconde ligne, qui s'allège quand la fenêtre est étroite.
+- Boutons de la fenêtre dans le style de Quiet, avec quatre coins pour agrandir, dans le lecteur et l'accueil. Le bouton de plein écran disparaît ; F11 reste.
+- Deux boutons pour tourner le document de 90 degrés, à gauche (Maj+R) ou à droite (R).
+- Les paramètres s'ouvrent dans leur propre onglet.
+- Correction : après la fermeture d'un document, le lecteur pouvait rester affiché derrière l'accueil, avec une deuxième icône dans la barre des tâches, quand des couvertures manquaient.
+- Barre d'outils allégée : chapitre, page, commentaire, recherche et affichage restent visibles ; le reste est rangé dans un menu à trois traits.
+- Un seul panneau à gauche : bibliothèque, miniatures des pages, plan et notes.
+- Affichage retenu pour chaque document : une page, deux pages, livre ou toutes les pages, défilement continu, taille, papier et rotation.
+- Commentaires dans la marge, sur un passage ou n'importe où dans la page. Les surlignages existants sont gardés.
+- Les signets deviennent des rubans, posés d'un clic en haut de la page.
+- La tranche du livre remplace l'ascenseur : chapitres, rubans, commentaires et aperçu au survol.
+- Nouvelles icônes, au même trait partout, et couleur prune du logo à la place du bleu.
+- Transitions douces : panneaux, onglets, menus, dossiers, survols, mode lecture, zoom et passage d'un document à l'autre. Réglage « Animations » dans Apparence.
+- Le zoom garde sous les yeux l'endroit qu'on lisait, au lieu de revenir en haut de la page. Ctrl et la molette zooment autour du pointeur.
+- Les flèches et la barre d'espace défilent en douceur, comme la molette.
+
 ## 0.1.0-rc.1 (première version publique, candidate)
 
 Première version publiée. Numérotation : voir docs/versions.md.

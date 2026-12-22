@@ -29,7 +29,7 @@ Name: "fr"; MessagesFile: "compiler:Languages\French.isl"
 [Files]
 Source: "..\target\release\Yorg.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\target\release\visualiseur.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "..\assets\icones\LICENCE-lucide.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\assets\icones\LICENCE-*.txt"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{userprograms}\Yorg"; Filename: "{app}\Yorg.exe"

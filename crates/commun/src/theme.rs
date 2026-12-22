@@ -20,7 +20,7 @@ pub const ZOOMS_OUVERTURE: &[&str] = &["100 %", "Largeur", "Page entière"];
 pub const PLAFONDS: &[(&str, usize)] = &[("Sans plafond", 0), ("44 Mo", 44), ("64 Mo", 64)];
 pub const TUILE: u32 = 128;
 pub const COULEURS_PAGES: &[&str] = &["Normale", "Sépia", "Sombre", "Chaude"];
-pub const MISES_EN_PAGE: &[&str] = &["Continu", "Une page", "Deux pages"];
+pub const MISES_EN_PAGE: &[&str] = &["Page, continu", "Page par page", "Deux pages, continu", "Deux pages", "Livre, continu", "Livre"];
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub struct Reglages {
@@ -41,6 +41,8 @@ pub struct Reglages {
     pub mise_en_page: usize,
     /// Un PDF ouvert rejoint la bibliotheque.
     pub ajout_auto: bool,
+    /// Transitions de l'interface et du zoom.
+    pub animations: bool,
 }
 
 impl Default for Reglages {
@@ -48,7 +50,7 @@ impl Default for Reglages {
         Self {
             teinte: 0.0, saturation: 0.0, intensite: 1.0, degrade: false, teinte2: 212.0, direction: 135.0,
             grain: 0.0, type_grain: 0, apparence: 0, marge: 2, zoom_ouverture: 0, plafond: 1, reprendre: false,
-            couleur_pages: 0, mise_en_page: 0, ajout_auto: true,
+            couleur_pages: 0, mise_en_page: 0, ajout_auto: true, animations: true,
         }
     }
 }
@@ -81,6 +83,7 @@ impl Reglages {
                 "couleur_pages" => r.couleur_pages = u(v, COULEURS_PAGES.len(), 0),
                 "mise_en_page" => r.mise_en_page = u(v, MISES_EN_PAGE.len(), 0),
                 "ajout_auto" => r.ajout_auto = v != "0",
+                "animations" => r.animations = v != "0",
                 _ => {}
             }
         }
@@ -89,11 +92,11 @@ impl Reglages {
 
     pub fn ecrire(&self) -> String {
         format!(
-            "teinte={:.1}\nsaturation={:.3}\nintensite={:.3}\ndegrade={}\nteinte2={:.1}\ndirection={:.0}\ngrain={:.3}\ntype_grain={}\napparence={}\nmarge={}\nzoom_ouverture={}\nplafond={}\nreprendre={}\ncouleur_pages={}\nmise_en_page={}\najout_auto={}\n",
+            "teinte={:.1}\nsaturation={:.3}\nintensite={:.3}\ndegrade={}\nteinte2={:.1}\ndirection={:.0}\ngrain={:.3}\ntype_grain={}\napparence={}\nmarge={}\nzoom_ouverture={}\nplafond={}\nreprendre={}\ncouleur_pages={}\nmise_en_page={}\najout_auto={}\nanimations={}\n",
             self.teinte, self.saturation, self.intensite, self.degrade as u8, self.teinte2, self.direction,
             self.grain, self.type_grain, ["auto", "clair", "sombre"][self.apparence], self.marge,
             self.zoom_ouverture, self.plafond, self.reprendre as u8, self.couleur_pages, self.mise_en_page,
-            self.ajout_auto as u8
+            self.ajout_auto as u8, self.animations as u8
         )
     }
 
@@ -106,7 +109,7 @@ impl Reglages {
             self.degrade != d.degrade, f(self.teinte2, d.teinte2), f(self.direction, d.direction), f(self.grain, d.grain),
             self.type_grain != d.type_grain, self.apparence != d.apparence, self.marge != d.marge,
             self.zoom_ouverture != d.zoom_ouverture, self.plafond != d.plafond, self.reprendre != d.reprendre,
-            self.couleur_pages != d.couleur_pages, self.mise_en_page != d.mise_en_page, self.ajout_auto != d.ajout_auto,
+            self.couleur_pages != d.couleur_pages, self.mise_en_page != d.mise_en_page, self.ajout_auto != d.ajout_auto, self.animations != d.animations,
         ].iter().filter(|x| **x).count()
     }
 
@@ -170,7 +173,7 @@ pub fn tuile_grain(r: &Reglages, sombre: bool) -> Option<Vec<u8>> {
                 // Sable : grains plus gros (2x2) et quelques points marques.
                 1 => {
                     let b = (bruit(x / 2, y / 2, 2) >> 24) as f32 / 255.0;
-                    let point = if bruit(x, y, 3) % 23 == 0 { 0.6 } else { 0.0 };
+                    let point = if bruit(x, y, 3).is_multiple_of(23) { 0.6 } else { 0.0 };
                     (0.75 * b + point).min(1.0)
                 }
                 // Denim : diagonales de serge, cassees par le bruit.

@@ -278,6 +278,22 @@ pub fn render_page_region(
     let buf = RgbaImage::from_raw(w as u32, h as u32, px).ok_or_else(|| "bad pixel buffer".to_string())?;
     Ok(Arc::new(RenderImage::new(vec![Frame::new(buf)])))
 }
+/// Ajout lecteur-pdf : miniature de la page `idx`, large de `largeur` pixels.
+pub fn vignette(doc: &Document, idx: usize, largeur: f32, rotation: u8, filtre: u8) -> Option<Arc<RenderImage>> {
+    let (w, h) = doc.pages().get(idx)?.render_dimensions();
+    let base = if rotation % 2 == 1 { h } else { w };
+    render_page_region(doc, idx, largeur / base.max(1.0), None, 0.0, [255; 3], rotation, filtre).ok()
+}
+
+/// Ajout lecteur-pdf : premiere grande ligne de texte d'une page, pour nommer un ruban.
+pub fn titre_page(doc: &Document, idx: usize) -> Option<String> {
+    let lignes = extract_page_text(doc, idx)?.lignes();
+    let grande = lignes.iter().map(|l| l.taille).fold(0.0_f32, f32::max);
+    let l = lignes.iter().find(|l| l.taille >= grande * 0.95 && l.texte.chars().any(char::is_alphabetic))?;
+    let t: String = l.texte.split_whitespace().collect::<Vec<_>>().join(" ");
+    Some(t.chars().take(60).collect())
+}
+
 /// True if a link/image `src` points at a PDF (by extension, case-insensitive).
 pub fn is_pdf(src: &str) -> bool {
     let src = src.trim_end();
@@ -304,20 +320,55 @@ const MIN_THUMB_H: f32 = 32.0;
 /// finds them already rendered (and small wiggles don't thrash render/evict).
 const MARGIN: usize = 0;
 
-// Ajout lecteur-pdf : affichage en deux pages cote a cote (une seule vue par processus).
-static DEUX_PAGES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-fn deux_pages() -> bool {
-    DEUX_PAGES.load(std::sync::atomic::Ordering::Relaxed)
+// Ajout lecteur-pdf : disposition des pages de la vue en cours de calcul (voir `activer`).
+// 0 : une page par rangee, 1 : deux, 2 : livre (couverture seule, puis pages en vis-a-vis).
+static DISPOSITION: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(0);
+/// Hauteur de la vue en mode page par page (chaque rangee occupe toute la vue), 0 en continu.
+static HAUT_VUE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+fn disposition() -> u8 { DISPOSITION.load(std::sync::atomic::Ordering::Relaxed) }
+fn haut_vue() -> f32 { f32::from_bits(HAUT_VUE.load(std::sync::atomic::Ordering::Relaxed)) }
+fn deux_pages() -> bool { disposition() != 0 }
+/// Les pages sont-elles rangees dans des blocs (sinon, chaque page est un bloc a elle seule) ?
+fn en_rangees() -> bool { disposition() != 0 || haut_vue() > 0.0 }
+/// Rangee de la page `i`.
+fn rangee_de(i: usize) -> usize {
+    match disposition() { 0 => i, 1 => i / 2, _ => i.div_ceil(2) }
 }
-/// Hauteur de la rangee `r` (deux pages) : la plus haute des deux.
+fn nb_rangees(n: usize) -> usize {
+    if n == 0 { 0 } else { rangee_de(n - 1) + 1 }
+}
+/// Pages de la rangee `r` : a gauche, a droite. La couverture d'un livre est a droite.
+fn pages_de(r: usize, n: usize) -> (Option<usize>, Option<usize>) {
+    let p = |i: usize| (i < n).then_some(i);
+    match disposition() {
+        0 => (p(r), None),
+        1 => (p(2 * r), p(2 * r + 1)),
+        _ if r == 0 => (None, p(0)),
+        _ => (p(2 * r - 1), p(2 * r)),
+    }
+}
+/// Espace entre deux pages en vis-a-vis : elles se touchent dans un livre.
+fn ecart_pages() -> f32 { if disposition() == 2 { 1.0 } else { PAGE_GAP } }
+/// Marge au-dessus de la premiere rangee, et espace entre deux rangees.
+fn marge_haut() -> f32 { if haut_vue() > 0.0 { 0.0 } else { PAGE_PAD_Y } }
+fn ecart_rangees() -> f32 { if haut_vue() > 0.0 { 0.0 } else { PAGE_GAP } }
+/// Hauteur des pages de la rangee `r` : la plus haute des deux.
+fn hauteur_pages(dims: &[(f32, f32)], page_width: f32, r: usize) -> f32 {
+    let (a, b) = pages_de(r, dims.len());
+    let h = |i: Option<usize>| i.map(|i| display_height(dims[i], page_width)).unwrap_or(0.0);
+    h(a).max(h(b))
+}
+/// Place occupee par la rangee `r` : toute la vue en page par page.
 fn hauteur_rangee(dims: &[(f32, f32)], page_width: f32, r: usize) -> f32 {
-    let a = dims.get(2 * r).map(|d| display_height(*d, page_width)).unwrap_or(0.0);
-    let b = dims.get(2 * r + 1).map(|d| display_height(*d, page_width)).unwrap_or(0.0);
-    a.max(b)
+    hauteur_pages(dims, page_width, r).max(haut_vue())
+}
+/// Haut de la rangee `r` dans la colonne.
+fn haut_rangee(dims: &[(f32, f32)], page_width: f32, r: usize) -> f32 {
+    marge_haut() + (0..r).map(|k| hauteur_rangee(dims, page_width, k) + ecart_rangees()).sum::<f32>()
 }
 /// Largeur occupee par une rangee de pages.
 fn largeur_rangee(page_width: f32) -> f32 {
-    if deux_pages() { 2.0 * page_width + PAGE_GAP } else { page_width }
+    if deux_pages() { 2.0 * page_width + ecart_pages() } else { page_width }
 }
 
 /// Ajout lecteur-pdf : rotation (quarts de tour) des coordonnees de page vers l'ecran.
@@ -343,7 +394,7 @@ const RENDUS_MAX: usize = 2;
 /// Ajout lecteur-pdf : largeur de la table des matieres flottante.
 const TOC_L: f32 = 280.0;
 /// Ajout lecteur-pdf : arrondi des coins des pages.
-const RAYON_PAGE: f32 = 8.0;
+const RAYON_PAGE: f32 = 3.0;
 /// Ajout lecteur-pdf : au-dela de ce nombre de pixels, on ne rend que la zone visible
 /// d'une page (2,4 millions de pixels = environ 9,6 Mo).
 const PIXELS_PAGE_MAX: f32 = 2_400_000.0;
@@ -457,19 +508,21 @@ pub fn keep_window(
     let vh = if viewport_h > 1.0 { viewport_h } else { 900.0 };
     let top = scroll_y.max(0.0);
     let bottom = top + vh;
-    if deux_pages() {
-        let mut y = PAGE_PAD_Y;
+    if en_rangees() {
+        let mut y = marge_haut();
         let (mut prem, mut der) = (None, 0usize);
-        for r in 0..dims.len().div_ceil(2) {
+        for r in 0..nb_rangees(dims.len()) {
             let bas = y + hauteur_rangee(dims, page_width, r);
-            if bas > top && y < bottom {
+            if bas > top + 0.5 && y < bottom - 0.5 {
                 prem.get_or_insert(r);
                 der = r;
             }
-            y = bas + PAGE_GAP;
+            y = bas + ecart_rangees();
         }
         let prem = prem.unwrap_or(0);
-        return (2 * prem, (2 * der + 1).min(dims.len() - 1));
+        let (a, b) = pages_de(prem, dims.len());
+        let (c, d) = pages_de(der.max(prem), dims.len());
+        return (a.or(b).unwrap_or(0), d.or(c).unwrap_or(dims.len() - 1));
     }
 
     let mut y = PAGE_PAD_Y;
@@ -496,17 +549,20 @@ pub fn keep_window(
 /// Pure; mirrors the slot layout.
 fn current_page(dims: &[(f32, f32)], page_width: f32, scroll_y: f32) -> usize {
     let top = scroll_y.max(0.0);
-    let mut y = PAGE_PAD_Y;
-    if deux_pages() {
-        for r in 0..dims.len().div_ceil(2) {
+    if en_rangees() {
+        let n = nb_rangees(dims.len());
+        let mut y = marge_haut();
+        for r in 0..n {
             let bas = y + hauteur_rangee(dims, page_width, r);
-            if bas > top {
-                return 2 * r;
+            if bas > top || r + 1 == n {
+                let (a, b) = pages_de(r, dims.len());
+                return a.or(b).unwrap_or(0);
             }
-            y = bas + PAGE_GAP;
+            y = bas + ecart_rangees();
         }
-        return dims.len().saturating_sub(1) & !1;
+        return 0;
     }
+    let mut y = PAGE_PAD_Y;
     for (i, dim) in dims.iter().enumerate() {
         let page_bottom = y + display_height(*dim, page_width);
         if page_bottom > top {
@@ -519,13 +575,13 @@ fn current_page(dims: &[(f32, f32)], page_width: f32, scroll_y: f32) -> usize {
 
 /// The y offset (px) of page `index`'s top in the laid-out column. Pure.
 fn page_top_y(dims: &[(f32, f32)], page_width: f32, index: usize) -> f32 {
-    let mut y = PAGE_PAD_Y;
-    if deux_pages() {
-        for r in 0..index / 2 {
-            y += hauteur_rangee(dims, page_width, r) + PAGE_GAP;
-        }
-        return y;
+    if en_rangees() {
+        // Page par page : les pages sont centrees dans la hauteur de la vue.
+        let r = rangee_de(index);
+        let centre = (hauteur_rangee(dims, page_width, r) - hauteur_pages(dims, page_width, r)) / 2.0;
+        return haut_rangee(dims, page_width, r) + centre;
     }
+    let mut y = PAGE_PAD_Y;
     for dim in dims.iter().take(index) {
         y += display_height(*dim, page_width) + PAGE_GAP;
     }
@@ -584,12 +640,39 @@ struct Slot {
     /// page [x, y, largeur, hauteur]. `None` = page entiere. A fort zoom on ne rend que
     /// la zone visible (plus une marge), pas la page entiere.
     crop: Option<[f32; 4]>,
+    /// Ajout lecteur-pdf : arrivee de la premiere image, pour la faire apparaitre en fondu.
+    apparu: Option<std::time::Instant>,
+}
+
+/// Ajout lecteur-pdf : reglage « Animations » de l'application.
+pub static ANIMATIONS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+fn animations() -> bool { ANIMATIONS.load(std::sync::atomic::Ordering::Relaxed) }
+
+/// Ajout lecteur-pdf : point du document garde sous un point de la vue pendant un zoom.
+#[derive(Clone, Copy)]
+struct Ancre {
+    /// Point de la vue (px) qui ne bouge pas.
+    vue: (f32, f32),
+    page: usize,
+    /// Hauteur dans la page (0..1), reste en px (marge entre deux pages), abscisse (0..1).
+    fy: f32,
+    reste: f32,
+    fx: f32,
+}
+#[derive(Clone, Copy)]
+struct ZoomAnime {
+    de: f32,
+    vers: f32,
+    t0: std::time::Instant,
+    ancre: Ancre,
 }
 
 /// Colors for the [`PdfView`] chrome. Map your theme onto this; [`PdfStyle::default`]
 /// is a neutral dark palette.
 #[derive(Clone, Copy)]
 pub struct PdfStyle {
+    /// Ajout lecteur-pdf : couleur derriere les pages (angles arrondis).
+    pub fond: Hsla,
     /// Viewer background.
     pub bg: Hsla,
     /// Page-slot border and the header divider.
@@ -609,6 +692,7 @@ pub struct PdfStyle {
 impl Default for PdfStyle {
     fn default() -> Self {
         Self {
+            fond: gpui::hsla(0.0, 0.0, 0.13, 1.0),
             bg: hsla(0.0, 0.0, 0.12, 1.0),
             border: hsla(0.0, 0.0, 1.0, 0.10),
             placeholder_bg: hsla(0.0, 0.0, 1.0, 0.04),
@@ -768,6 +852,14 @@ struct SearchMatch {
 /// failed unlock — so a host rendering a password prompt around the viewer knows to
 /// re-render. (Fired only on these transitions, not on every redraw.)
 pub enum PdfEvent {
+    /// Ajout lecteur-pdf : l'utilisateur demande le plan (touche T).
+    PlanDemande,
+    /// Ajout lecteur-pdf : commentaire a poser ici (page, x, y) ; page `usize::MAX` : clic hors d'une page.
+    Commenter(usize, f32, f32),
+    /// Ajout lecteur-pdf : zoom arriere au-dela du minimum : montrer toutes les pages.
+    Ensemble,
+    /// Ajout lecteur-pdf : clic sur le ruban d'une page.
+    Ruban(usize),
     LockChanged,
     /// The file couldn't be read or parsed (see [`PdfView::load_error`]) —
     /// terminal for this view; the viewer shows the message in place of the
@@ -859,6 +951,14 @@ pub struct PdfView {
     signets: Vec<usize>,
     toc_relayout: u8,
     toc_anim: Option<(std::time::Instant, bool)>,
+    /// Ajout lecteur-pdf : zoom en cours ; les pages sont redessinees nettes a la fin.
+    zoom_anime: Option<ZoomAnime>,
+    /// Ajout lecteur-pdf : l'application montre elle-meme le plan, la progression et l'ascenseur.
+    hote: bool,
+    /// Ajout lecteur-pdf : le prochain clic dans une page y pose un commentaire.
+    pose: bool,
+    /// Numero du dernier redessin differe (redimensionnement en cours).
+    regen: u32,
     /// Ajout lecteur-pdf : defilement doux (position visee, dernier pas, position posee).
     cible_y: Option<f32>,
     anim_t: Option<std::time::Instant>,
@@ -1046,6 +1146,10 @@ impl PdfView {
             signets: Vec::new(),
             toc_relayout: 0,
             toc_anim: None,
+            zoom_anime: None,
+            hote: false,
+            pose: false,
+            regen: 0,
             cible_y: None,
             anim_t: None,
             anim_pos: None,
@@ -1335,7 +1439,7 @@ impl PdfView {
                 .id(id)
                 .flex().items_center().justify_center().size(px(30.0)).rounded(px(7.0)).cursor_pointer()
                 .hover(|s| s.bg(style.placeholder_bg))
-                .child(gpui::svg().path(icone).size(px(16.0)).text_color(style.header_fg))
+                .child(gpui::svg().path(icone).size(px(18.0)).text_color(style.header_fg))
                 .tooltip(self.tip(bulle))
         };
         let mut barre = div()
@@ -1381,6 +1485,16 @@ impl PdfView {
             );
         }
         barre
+            .child(bouton("sel-commenter", "i/commentaire.svg", "Commenter").on_click(cx.listener(|this, _, window, cx| {
+                if let Some((pg, a, b)) = this.text_sel
+                    && let Some(TextSlot::Ready(pt)) = this.page_text.get(&pg)
+                    && let Some(sel) = pt.select(a, b)
+                    && let Some(cb) = this.on_create.clone()
+                {
+                    cb(pg, sel.quote, sel.occurrence, "+jaune".into(), window, cx);
+                }
+                this.fin_selection(cx);
+            })))
             .child(div().w(px(1.0)).h(px(18.0)).mx(px(3.0)).bg(style.border))
             .child(bouton("sel-chercher", "i/recherche.svg", "Rechercher dans le document").on_click(cx.listener(|this, _, _, cx| {
                 if let Some((_, t)) = this.texte_selection() {
@@ -1748,18 +1862,20 @@ impl PdfView {
 
     #[cfg(feature = "markup")]
     fn point_vers_page(&self, pos: gpui::Point<gpui::Pixels>) -> Option<(usize, NormPoint)> {
+        self.activer();
         let probe = f32::from(pos.y) - f32::from(self.scroll.offset().y);
-        if deux_pages() {
+        if en_rangees() {
             let pw = self.page_width();
             let x = f32::from(pos.x);
-            for r in 0..self.dims.len().div_ceil(2) {
+            for r in 0..nb_rangees(self.dims.len()) {
                 let Some(cb) = self.scroll.bounds_for_item(r) else { continue };
-                let top = f32::from(cb.origin.y);
-                for k in 0..2 {
-                    let i = 2 * r + k;
-                    let Some(d) = self.dims.get(i) else { continue };
-                    let h = display_height(*d, pw);
-                    let left = f32::from(cb.origin.x) + k as f32 * (pw + PAGE_GAP);
+                let centre = (hauteur_rangee(&self.dims, pw, r) - hauteur_pages(&self.dims, pw, r)) / 2.0;
+                let top = f32::from(cb.origin.y) + centre;
+                let (a, b) = pages_de(r, self.dims.len());
+                for (k, i) in [a, b].into_iter().enumerate() {
+                    let Some(i) = i else { continue };
+                    let h = display_height(self.dims[i], pw);
+                    let left = f32::from(cb.origin.x) + k as f32 * (pw + ecart_pages());
                     if probe >= top && probe < top + h && x >= left && x < left + pw {
                         return Some((i, NormPoint {
                             x: ((x - left) / pw).clamp(0.0, 1.0),
@@ -1871,18 +1987,105 @@ impl PdfView {
     pub fn set_zoom(&mut self, zoom: f32, cx: &mut Context<Self>) {
         // A manual zoom takes over from any active fit mode.
         self.fit = None;
-        self.apply_zoom(zoom, cx);
+        self.zoomer(zoom, None, cx);
     }
 
-    fn apply_zoom(&mut self, zoom: f32, cx: &mut Context<Self>) {
-        let z = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
-        if (z - self.zoom).abs() < 0.001 {
+    /// Ajout lecteur-pdf : ce qui se trouve sous le point `vue` (milieu de la vue par defaut ;
+    /// le haut quand on est tout en haut du document, pour ne pas en cacher le debut).
+    fn ancrer(&self, vue: Option<(f32, f32)>) -> Ancre {
+        self.activer();
+        let (off, vp) = (self.scroll.offset(), self.scroll.bounds().size);
+        let (vw, vh) = (f32::from(vp.width), f32::from(vp.height));
+        let (ox, oy) = (-f32::from(off.x), -f32::from(off.y));
+        let (mut vx, vy) = vue.unwrap_or((vw / 2.0, if oy < 2.0 { 0.0 } else { vh / 2.0 }));
+        let pw = self.page_width();
+        let y = oy + vy;
+        let page = current_page(&self.dims, pw, y);
+        let h = self.dims.get(page).map(|d| display_height(*d, pw)).unwrap_or(1.0).max(1.0);
+        let dy = y - page_top_y(&self.dims, pw, page);
+        let fy = (dy / h).clamp(0.0, 1.0);
+        let large = largeur_rangee(pw) + PAGE_GAP * 2.0;
+        let fx = if large <= vw { vx = vw / 2.0; 0.5 } else { (ox + vx) / large };
+        Ancre { vue: (vx, vy), page, fy, reste: dy - fy * h, fx }
+    }
+
+    fn poser_ancre(&mut self, a: &Ancre) {
+        self.activer();
+        let pw = self.page_width();
+        let vw = f32::from(self.scroll.bounds().size.width);
+        let h = self.dims.get(a.page).map(|d| display_height(*d, pw)).unwrap_or(1.0);
+        let y = page_top_y(&self.dims, pw, a.page) + a.fy * h + a.reste - a.vue.1;
+        let large = largeur_rangee(pw) + PAGE_GAP * 2.0;
+        let x = if large <= vw { 0.0 } else { (a.fx * large - a.vue.0).clamp(0.0, large - vw) };
+        self.scroll.set_offset(point(px(-x), px(-y.max(0.0))));
+    }
+
+    fn arreter_defilement(&mut self) {
+        self.cible_y = None;
+        self.anim_t = None;
+        self.anim_pos = None;
+        self.saut = None;
+        self.saut_pos = None;
+    }
+
+    /// Ajout lecteur-pdf : zoom anime vers `zoom`, autour du point `vue` de la fenetre.
+    fn zoomer(&mut self, zoom: f32, vue: Option<(f32, f32)>, cx: &mut Context<Self>) {
+        let vers = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
+        if (vers - self.zoom_factor()).abs() < 0.001 { return; }
+        if self.dims.is_empty() || f32::from(self.scroll.bounds().size.height) < 1.0 {
+            self.zoom = vers;
+            self.generation = self.generation.wrapping_add(1);
+            cx.notify();
             return;
         }
-        let anchor = self.current_page_index();
+        self.arreter_defilement();
+        let ancre = self.ancrer(vue);
+        self.zoom_anime = Some(ZoomAnime { de: self.zoom, vers, t0: std::time::Instant::now(), ancre });
+        if !animations() {
+            self.finir_zoom();
+            self.poser_ancre(&ancre);
+        }
+        cx.notify();
+    }
+
+    fn finir_zoom(&mut self) {
+        if let Some(a) = self.zoom_anime.take() {
+            self.zoom = a.vers;
+            self.generation = self.generation.wrapping_add(1);
+        }
+    }
+
+    /// Ajout lecteur-pdf : zoom qui suit la taille de la fenetre (ajustement), image par image.
+    /// Les pages affichees s'etirent, puis sont redessinees nettes quand la taille ne bouge plus.
+    fn zoom_direct(&mut self, zoom: f32, cx: &mut Context<Self>) {
+        let z = zoom.clamp(MIN_ZOOM, MAX_ZOOM);
+        self.finir_zoom();
+        if (z - self.zoom).abs() < 0.001 { return; }
+        let page = self.current_page_index();
+        let ancre = self.ancrer(None);
         self.zoom = z;
-        self.generation = self.generation.wrapping_add(1);
-        self.go_to_page(anchor, cx);
+        if self.page_par_page() {
+            self.go_to_page_direct(page, cx);
+        } else if !self.dims.is_empty() {
+            self.arreter_defilement();
+            self.poser_ancre(&ancre);
+        }
+        if self.pages.iter().all(|s| s.image.is_none()) {
+            self.generation = self.generation.wrapping_add(1);
+        } else {
+            self.regen = self.regen.wrapping_add(1);
+            let n = self.regen;
+            cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(std::time::Duration::from_millis(110)).await;
+                let _ = this.update(cx, |this, cx| {
+                    if this.regen == n {
+                        this.generation = this.generation.wrapping_add(1);
+                        cx.notify();
+                    }
+                });
+            })
+            .detach();
+        }
         cx.notify();
     }
 
@@ -1907,7 +2110,7 @@ impl PdfView {
         } else {
             Some(mode)
         };
-        self.apply_fit(cx);
+        if let Some(z) = self.zoom_ajuste() { self.zoomer(z, None, cx); }
         cx.notify();
     }
 
@@ -1915,13 +2118,17 @@ impl PdfView {
     /// viewport. No-op before first layout (render re-applies once bounds are
     /// known) or with no fit active.
     fn apply_fit(&mut self, cx: &mut Context<Self>) {
-        let Some(mode) = self.fit else {
-            return;
-        };
+        if let Some(z) = self.zoom_ajuste() { self.zoom_direct(z, cx); }
+    }
+
+    /// Zoom voulu par l'ajustement actif (largeur ou page entiere) pour la vue actuelle.
+    fn zoom_ajuste(&mut self) -> Option<f32> {
+        self.activer();
+        let mode = self.fit?;
         let vp = self.scroll.bounds().size;
         let (vw, vh) = (f32::from(vp.width), f32::from(vp.height));
         if vw <= 1.0 || vh <= 1.0 {
-            return;
+            return None;
         }
         self.fit_viewport = (vw, vh);
         // Chrome around the page column: the overlay scrollbar plus the page
@@ -1929,7 +2136,7 @@ impl PdfView {
         let avail_w = (vw - SCROLLBAR_W - 6.0).max(50.0);
         let zoom = match mode {
             FitMode::Width => {
-                if deux_pages() { (avail_w - PAGE_GAP) / (2.0 * PAGE_WIDTH) } else { avail_w / PAGE_WIDTH }
+                if deux_pages() { (avail_w - ecart_pages()) / (2.0 * PAGE_WIDTH) } else { avail_w / PAGE_WIDTH }
             }
             FitMode::Page => {
                 let (pw, ph) = self
@@ -1940,20 +2147,20 @@ impl PdfView {
                     .unwrap_or((612.0, 792.0));
                 let avail_h = (vh - 2.0 * PAGE_PAD_Y).max(50.0);
                 let cols = if deux_pages() { 2.0 } else { 1.0 };
-                (avail_h / (PAGE_WIDTH * (ph / pw))).min((avail_w - (cols - 1.0) * PAGE_GAP) / (cols * PAGE_WIDTH))
+                (avail_h / (PAGE_WIDTH * (ph / pw))).min((avail_w - (cols - 1.0) * ecart_pages()) / (cols * PAGE_WIDTH))
             }
         };
-        self.apply_zoom(zoom, cx);
+        Some(zoom)
     }
 
     /// Zoom in one step.
     pub fn zoom_in(&mut self, cx: &mut Context<Self>) {
-        self.set_zoom(self.zoom * ZOOM_STEP, cx);
+        self.set_zoom(self.zoom_factor() * ZOOM_STEP, cx);
     }
 
     /// Zoom out one step.
     pub fn zoom_out(&mut self, cx: &mut Context<Self>) {
-        self.set_zoom(self.zoom / ZOOM_STEP, cx);
+        self.set_zoom(self.zoom_factor() / ZOOM_STEP, cx);
     }
 
     /// Reset zoom to 100%.
@@ -1966,12 +2173,16 @@ impl PdfView {
         if self.dims.is_empty() {
             return;
         }
+        self.finir_zoom();
+        self.activer();
         let i = index.min(self.dims.len() - 1);
         // Align page `i`'s top with the viewport top so the page counter (which reads
         // the topmost visible page from the scroll offset) agrees with where we land.
         // Page 0 goes to the true document top (keeping its column padding).
         let y = if i == 0 {
             0.0
+        } else if haut_vue() > 0.0 {
+            haut_rangee(&self.dims, self.page_width(), rangee_de(i))
         } else {
             page_top_y(&self.dims, self.page_width(), i)
         };
@@ -1992,6 +2203,17 @@ impl PdfView {
         self.direct = true;
         self.nav_simple = true;
         self.go_to_page(index, cx);
+    }
+
+    /// Ajout lecteur-pdf : defilement doux de `d` px (touches, molette) ; les appuis s'ajoutent.
+    fn glisser_de(&mut self, d: f32, cx: &mut Context<Self>) {
+        self.finir_zoom();
+        let max = f32::from(self.scroll.max_offset().y).max(0.0);
+        let depart = self.cible_y.unwrap_or(f32::from(self.scroll.offset().y));
+        self.saut = None;
+        self.saut_pos = None;
+        self.cible_y = Some((depart + d).clamp(-max, 0.0));
+        cx.notify();
     }
 
     /// Ajout lecteur-pdf : deplacement anime vers `y` (haut de la vue, en px du document).
@@ -2060,9 +2282,18 @@ impl PdfView {
     pub fn peut_avancer(&self) -> bool { !self.futur.is_empty() }
 
     /// Ajout lecteur-pdf : tourner les pages d'un quart de tour (sens horaire).
-    pub fn tourner(&mut self, cx: &mut Context<Self>) {
+    pub fn tourner(&mut self, cx: &mut Context<Self>) { self.tourner_de(1, cx); }
+    /// Ajout lecteur-pdf : un quart de tour dans l'autre sens.
+    pub fn tourner_gauche(&mut self, cx: &mut Context<Self>) { self.tourner_de(3, cx); }
+    /// `quarts` : 1 a droite, 3 a gauche (toujours impair : largeur et hauteur s'echangent).
+    fn tourner_de(&mut self, quarts: u8, cx: &mut Context<Self>) {
         let page = self.current_page_index();
-        self.rotation = (self.rotation + 1) % 4;
+        self.rotation = (self.rotation + quarts) % 4;
+        for slot in self.pages.iter_mut() {
+            slot.image_gen = 0;
+            slot.crop = None;
+            self.pending_drops.extend(slot.image.take());
+        }
         for d in self.dims.iter_mut() {
             *d = (d.1, d.0);
         }
@@ -2083,20 +2314,70 @@ impl PdfView {
         }
     }
 
-    /// Ajout lecteur-pdf : mise en page (0 continu, 1 une page a la fois, 2 deux pages).
+    /// Ajout lecteur-pdf : mise en page. Pair : defilement continu, impair : page par page.
+    /// 0 et 1 : une page, 2 et 3 : deux pages, 4 et 5 : livre.
     pub fn set_mise_en_page(&mut self, mode: u8, cx: &mut Context<Self>) {
         if mode == self.mise_en_page { return; }
         let page = self.current_page_index();
         self.mise_en_page = mode;
-        DEUX_PAGES.store(mode == 2, std::sync::atomic::Ordering::Relaxed);
-        // Une page ou deux pages : on voit des pages entieres ; retour au continu : largeur.
-        self.fit = Some(if mode == 0 { FitMode::Width } else { FitMode::Page });
-        if self.fit.is_some() { self.fit_viewport = (0.0, 0.0); self.apply_fit(cx); }
-        self.generation = self.generation.wrapping_add(1);
+        // Page par page : on voit la page entiere ; en continu : toute la largeur.
+        self.fit = Some(if self.page_par_page() { FitMode::Page } else { FitMode::Width });
+        self.fit_viewport = (0.0, 0.0);
+        self.apply_fit(cx);
+        self.direct = true;
         self.nav_simple = true;
         self.go_to_page(page, cx);
+        // Les pages changent de place : elles reapparaissent en fondu.
+        let t = std::time::Instant::now();
+        for s in self.pages.iter_mut().filter(|s| s.image.is_some()) { s.apparu = Some(t); }
+        cx.notify();
     }
     pub fn mise_en_page(&self) -> u8 { self.mise_en_page }
+    fn page_par_page(&self) -> bool { self.mise_en_page % 2 == 1 }
+    /// Les calculs de disposition qui suivent concernent cette vue (chaque document a la sienne).
+    fn activer(&self) {
+        use std::sync::atomic::Ordering::Relaxed;
+        DISPOSITION.store(self.mise_en_page / 2, Relaxed);
+        let h = if self.page_par_page() { f32::from(self.scroll.bounds().size.height) } else { 0.0 };
+        HAUT_VUE.store(h.to_bits(), Relaxed);
+    }
+
+    /// Ajout lecteur-pdf : l'application affiche le plan, l'ascenseur et les rubans.
+    pub fn set_hote(&mut self, oui: bool) { self.hote = oui; }
+    pub fn set_pose(&mut self, oui: bool, cx: &mut Context<Self>) { self.pose = oui; cx.notify(); }
+    /// Place d'un passage dans sa page (fractions), si le texte de la page est deja lu.
+    #[cfg(feature = "markup")]
+    pub fn rect_citation(&self, page: usize, citation: &str, occurrence: usize) -> Option<NormRect> {
+        match self.page_text.get(&page)? {
+            TextSlot::Ready(pt) => pt.locate(citation, occurrence).first().copied(),
+            _ => None,
+        }
+    }
+    /// Hauteur a l'ecran, depuis le haut de la vue, du point (`x`, `y`) de la page.
+    #[cfg(feature = "markup")]
+    pub fn y_dans_vue(&self, page: usize, x: f32, y: f32) -> f32 {
+        let Some(d) = self.dims.get(page) else { return -1.0e6 };
+        self.activer();
+        let pw = self.page_width();
+        let r = tourner_rect(NormRect { x, y, w: 0.0, h: 0.0 }, self.rotation);
+        f32::from(self.scroll.offset().y) + page_top_y(&self.dims, pw, page) + r.y * display_height(*d, pw)
+    }
+    /// Plan du document (signets du PDF, ou titres detectes).
+    pub fn plan(&self) -> &[OutlineItem] { &self.outline }
+    /// Demande la detection des titres si le PDF n'a pas de plan ; vrai tant qu'elle tourne.
+    pub fn demander_plan(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.outline.is_empty() && !self.auto_toc && self.is_loaded() { self.lancer_toc_auto(cx); }
+        self.auto_toc && !self.auto_toc_fait
+    }
+    pub fn plan_en_cours(&self) -> bool { self.auto_toc && !self.auto_toc_fait }
+    /// Taille d'une page (points), rotation comprise.
+    pub fn taille_page(&self, i: usize) -> (f32, f32) { self.dims.get(i).copied().unwrap_or((595.0, 842.0)) }
+    /// Page affichee et derniere page de la meme rangee.
+    pub fn pages_affichees(&self) -> (usize, usize) {
+        let i = self.current_page_index();
+        let (a, b) = pages_de(rangee_de(i), self.dims.len());
+        (a.or(b).unwrap_or(i), b.or(a).unwrap_or(i))
+    }
 
     /// Ajout lecteur-pdf : pages marquees d'un signet (affichees dans la table des matieres).
     pub fn set_signets(&mut self, signets: Vec<usize>, cx: &mut Context<Self>) {
@@ -2107,6 +2388,10 @@ impl PdfView {
 
     /// Toggle the table-of-contents (outline) panel.
     pub fn toggle_toc(&mut self, cx: &mut Context<Self>) {
+        if self.hote {
+            cx.emit(PdfEvent::PlanDemande);
+            return;
+        }
         self.toc_open = !self.toc_open;
         // Ajout lecteur-pdf : la largeur visible change : on repart du bord gauche et un
         // second affichage recentre la page des que la nouvelle largeur est connue.
@@ -2124,7 +2409,7 @@ impl PdfView {
     /// animee sur 200 ms avec un ralenti en fin de course.
     fn toc_progres(&mut self) -> f32 {
         let Some((t0, ouvre)) = self.toc_anim else { return if self.toc_open { 1.0 } else { 0.0 } };
-        let x = (t0.elapsed().as_secs_f32() / 0.2).min(1.0);
+        let x = if animations() { (t0.elapsed().as_secs_f32() / 0.22).min(1.0) } else { 1.0 };
         if x >= 1.0 { self.toc_anim = None; }
         let e = 1.0 - (1.0 - x).powi(3);
         if ouvre { e } else { 1.0 - e }
@@ -2138,15 +2423,21 @@ impl PdfView {
     /// Go to the next page.
     pub fn next_page(&mut self, cx: &mut Context<Self>) {
         self.nav_simple = true;
-        let pas = if deux_pages() { 2 } else { 1 };
-        self.go_to_page(self.current_page_index() + pas, cx);
+        self.page_voisine(1, cx);
     }
 
     /// Go to the previous page.
     pub fn prev_page(&mut self, cx: &mut Context<Self>) {
         self.nav_simple = true;
-        let pas = if deux_pages() { 2 } else { 1 };
-        self.go_to_page(self.current_page_index().saturating_sub(pas), cx);
+        self.page_voisine(-1, cx);
+    }
+
+    fn page_voisine(&mut self, sens: isize, cx: &mut Context<Self>) {
+        if self.dims.is_empty() { return; }
+        let n = self.dims.len();
+        let r = rangee_de(self.current_page_index()) as isize + sens;
+        let (a, b) = pages_de(r.clamp(0, nb_rangees(n) as isize - 1) as usize, n);
+        self.go_to_page(a.or(b).unwrap_or(0), cx);
     }
 
     /// On-screen column width at the current zoom.
@@ -2170,11 +2461,10 @@ impl PdfView {
         let page_width = self.page_width();
         // Mirror the page column's layout: `py(PAGE_PAD_Y)` top + bottom, each page's
         // display height, and `PAGE_GAP` between pages.
-        let content_h = if deux_pages() {
-            let n = self.dims.len().div_ceil(2);
-            2.0 * PAGE_PAD_Y
-                + (0..n).map(|r| hauteur_rangee(&self.dims, page_width, r)).sum::<f32>()
-                + n.saturating_sub(1) as f32 * PAGE_GAP
+        self.activer();
+        let content_h = if en_rangees() {
+            let n = nb_rangees(self.dims.len());
+            haut_rangee(&self.dims, page_width, n) - ecart_rangees() + marge_haut()
         } else {
             2.0 * PAGE_PAD_Y
                 + self
@@ -2213,6 +2503,7 @@ impl PdfView {
 
     /// The page across the middle of the viewport.
     fn current_page_index(&self) -> usize {
+        self.activer();
         let mid = f32::from(-self.scroll.offset().y + self.scroll.bounds().size.height / 2.0);
         current_page(&self.dims, self.page_width(), mid)
     }
@@ -2227,6 +2518,7 @@ impl PdfView {
         for arc in std::mem::take(&mut self.pending_drops) {
             cx.drop_image(arc, Some(window));
         }
+        self.activer();
         if self.dims.is_empty() || self.pdf.is_none() {
             return; // not loaded yet (still reading/parsing)
         }
@@ -2243,7 +2535,7 @@ impl PdfView {
 
         // Ajout lecteur-pdf : les angles des pages prennent la couleur du fond ; si le theme
         // change, les pages sont redessinees.
-        let rgb = { let c = (self.style)().surface.to_rgb(); [(c.r * 255.0) as u8, (c.g * 255.0) as u8, (c.b * 255.0) as u8] };
+        let rgb = { let c = (self.style)().fond.to_rgb(); [(c.r * 255.0) as u8, (c.g * 255.0) as u8, (c.b * 255.0) as u8] };
         if rgb != self.couleur_coin {
             self.couleur_coin = rgb;
             self.generation = self.generation.wrapping_add(1);
@@ -2306,7 +2598,8 @@ impl PdfView {
                     (Some(_), None) => false,
                     (Some(c), Some(v)) => contient(c, v),
                 };
-                if !slot.loading && (slot.image.is_none() || slot.image_gen != generation || !couvert) {
+                let fige = self.zoom_anime.is_some() && slot.image.is_some();
+                if !fige && !slot.loading && (slot.image.is_none() || slot.image_gen != generation || !couvert) {
                     candidats.push((i, voulu));
                 }
             } else if let Some(arc) = self.pages[i].image.take() {
@@ -2387,6 +2680,7 @@ impl PdfView {
                     // and still inside the viewport window. Otherwise discard — the
                     // bitmap was never painted, so it holds no atlas texture.
                     let in_window = {
+                        this.activer();
                         let pw = this.page_width();
                         let sy = f32::from(-this.scroll.offset().y);
                         let vh = f32::from(this.scroll.bounds().size.height);
@@ -2402,6 +2696,7 @@ impl PdfView {
                             && !this.suspendu
                             && let Some(img) = page
                         {
+                            if slot.image.is_none() { slot.apparu = Some(std::time::Instant::now()); }
                             retired = slot.image.replace(img);
                             slot.image_gen = generation;
                             slot.crop = region;
@@ -2532,6 +2827,7 @@ impl EventEmitter<PdfEvent> for PdfView {}
 
 impl Render for PdfView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.activer();
         // Ajout lecteur-pdf : apres ouverture/fermeture de la table des matieres, la largeur
         // de la zone n'est connue qu'au rendu suivant : on en redemande un (recentrage immediat).
         if self.toc_anim.is_some() {
@@ -2540,6 +2836,18 @@ impl Render for PdfView {
         if self.toc_relayout > 0 {
             self.toc_relayout -= 1;
             window.request_animation_frame();
+        }
+        // Ajout lecteur-pdf : un pas du zoom anime (200 ms), autour de son point d'ancrage.
+        if let Some(a) = self.zoom_anime {
+            let p = (a.t0.elapsed().as_secs_f32() / 0.2).min(1.0);
+            if p >= 1.0 {
+                self.finir_zoom();
+            } else {
+                let e = 1.0 - (1.0 - p).powi(3);
+                self.zoom = a.de * (a.vers / a.de).powf(e);
+                window.request_animation_frame();
+            }
+            self.poser_ancre(&a.ancre);
         }
         // Ajout lecteur-pdf : saut anime (haut du document, signet, page, recherche) :
         // 340 ms, depart rapide et arrivee en douceur.
@@ -2598,6 +2906,15 @@ impl Render for PdfView {
                 self.apply_fit(cx);
             }
         }
+        if self.page_par_page() && self.zoom_anime.is_none() && self.saut.is_none() && self.cible_y.is_none() {
+            let pw = self.page_width();
+            let r = rangee_de(self.current_page_index());
+            if hauteur_pages(&self.dims, pw, r) <= haut_vue() + 1.0 {
+                let y = haut_rangee(&self.dims, pw, r);
+                let off = self.scroll.offset();
+                if (f32::from(off.y) + y).abs() > 1.0 { self.scroll.set_offset(point(off.x, px(-y))); }
+            }
+        }
         // Keep only the on-screen pages rasterized for the current scroll position.
         self.ensure_window(window, cx);
         let style = (self.style)();
@@ -2624,6 +2941,7 @@ impl Render for PdfView {
         // which `point_to_page` maps the cursor against, instead of re-summing
         // `display_height`. That sum drifts from gpui's pixel-snapped layout (~0.18px per
         // Letter page → ~2 text rows off by page 150 of a long PDF).
+        let mut fondus = false;
         let mut slots: Vec<gpui::AnyElement> = Vec::with_capacity(self.dims.len());
         for (i, dim) in self.dims.iter().enumerate() {
             let disp_h = display_height(*dim, page_width);
@@ -2634,20 +2952,28 @@ impl Render for PdfView {
                 .flex_shrink_0()
                 .w(px(page_width))
                 .h(px(disp_h))
+                .shadow_sm()
                 .rounded(px(RAYON_PAGE));
+            // Ajout lecteur-pdf : une page qui vient d'etre dessinee apparait en fondu (160 ms).
+            let fondu = match self.pages.get(i).and_then(|s| s.apparu) {
+                Some(t) if animations() => (t.elapsed().as_secs_f32() / 0.16).min(1.0),
+                _ => 1.0,
+            };
+            if fondu < 1.0 { fondus = true; }
+            let slot = if fondu < 1.0 { slot.bg(style.surface) } else { slot };
             let slot = match self.pages.get(i).and_then(|s| s.image.as_ref()) {
                 Some(image) => match self.pages[i].crop {
                     // Ajout lecteur-pdf : seule une partie de la page est rendue (fort zoom).
                     Some([x, y, w, h]) => slot.bg(style.surface).child(
                         img(image.clone())
-
+                            .opacity(fondu)
                             .absolute()
                             .left(px(x * page_width))
                             .top(px(y * disp_h))
                             .w(px(w * page_width))
                             .h(px(h * disp_h)),
                     ),
-                    None => slot.child(img(image.clone()).w(px(page_width)).h(px(disp_h))),
+                    None => slot.child(img(image.clone()).opacity(fondu).w(px(page_width)).h(px(disp_h))),
                 },
                 // No bitmap yet: a sized placeholder so layout is stable; it fills in
                 // once rasterized.
@@ -2670,7 +2996,7 @@ impl Render for PdfView {
                 let flashing = self.flash == Some(i);
                 for h in self.highlights.iter().filter(|h| h.page == i) {
                     let fill = Hsla {
-                        a: if flashing { 0.6 } else { 0.35 },
+                        a: if h.region.is_some() { 0.92 } else if flashing { 0.6 } else { 0.35 },
                         ..h.color
                     };
                     // An area highlight is its stored rect; a quote highlight is
@@ -2695,7 +3021,7 @@ impl Render for PdfView {
                             .top(px(r.y * disp_h))
                             .w(px(r.w * page_width))
                             .h(px(r.h * disp_h))
-                            .rounded(px(1.0))
+                            .map(|d| if h.region.is_some() { d.rounded_full() } else { d.rounded(px(1.0)) })
                             .bg(fill)
                             .cursor_pointer()
                             .on_click(cx.listener(move |this, _, window, cx| {
@@ -2841,20 +3167,40 @@ impl Render for PdfView {
                     );
                 }
             }
+            // Ajout lecteur-pdf : le ruban, en haut de la page. Pose, il est orange ; sinon il
+            // se laisse deviner quand la souris passe sur la page.
+            let slot = if self.hote {
+                let pose = self.signets.contains(&i);
+                let l = (page_width * 0.034).clamp(9.0, 26.0);
+                let groupe: SharedString = format!("page-{i}").into();
+                let ruban = div()
+                    .id(("ruban", i)).absolute().top_0().right(px(page_width * 0.07)).w(px(l)).h(px(l * 1.75)).cursor_pointer()
+                    .child(gpui::svg().path("i/ruban.svg").size_full().text_color(gpui::rgb(0xe8734a)));
+                let ruban = if pose { ruban } else { ruban.opacity(0.4).invisible().group_hover(groupe.clone(), |s| s.visible()) };
+                slot.group(groupe).child(ruban
+                    .tooltip(self.tip(if pose { "Retirer le ruban (Ctrl+D)" } else { "Marquer cette page (Ctrl+D)" }))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(move |_, _, _, cx| cx.emit(PdfEvent::Ruban(i)))))
+            } else { slot };
             slots.push(slot.into_any_element());
         }
-        // Ajout lecteur-pdf : deux pages cote a cote, par rangees.
-        if deux_pages() {
-            let mut rangees: Vec<gpui::AnyElement> = Vec::with_capacity(slots.len().div_ceil(2));
-            let mut it = slots.into_iter();
-            while let Some(a) = it.next() {
-                let mut r = div().flex().flex_row().items_start().gap(px(PAGE_GAP)).flex_shrink_0().child(a);
-                if let Some(b) = it.next() {
-                    r = r.child(b);
-                }
-                rangees.push(r.into_any_element());
-            }
-            slots = rangees;
+        if fondus { window.request_animation_frame(); }
+        // Ajout lecteur-pdf : pages par rangees (deux pages, livre, ou page par page).
+        if en_rangees() {
+            let mut reste: Vec<Option<gpui::AnyElement>> = slots.into_iter().map(Some).collect();
+            let n = reste.len();
+            slots = (0..nb_rangees(n)).map(|r| {
+                let (a, b) = pages_de(r, n);
+                let h = hauteur_rangee(&self.dims, page_width, r);
+                let centre = (h - hauteur_pages(&self.dims, page_width, r)) / 2.0;
+                let mut prendre = |i: Option<usize>| match i.and_then(|i| reste[i].take()) {
+                    Some(e) => e,
+                    None => div().w(px(page_width)).flex_shrink_0().into_any_element(),
+                };
+                let d = div().flex().flex_row().items_start().gap(px(ecart_pages())).flex_shrink_0()
+                    .w(px(largeur_rangee(page_width))).h(px(h)).pt(px(centre));
+                if deux_pages() { d.child(prendre(a)).child(prendre(b)) } else { d.child(prendre(a)) }.into_any_element()
+            }).collect();
         }
 
         // Click-to-edit page counter: shows "N / total", or the typed digits while
@@ -3016,33 +3362,6 @@ impl Render for PdfView {
                 .child(div().w(px(12.0)).h(px(2.0)).rounded(px(1.0)).bg(active))
                 .on_click(cx.listener(|this, _, _window, cx| this.toggle_select_mode(cx)))
                 .tooltip(self.tip("Sélectionner du texte, puis Ctrl+C pour copier (Ctrl+Maj+H)"));
-            // The area (box) tool: same pen state + palette, but a drag marks a
-            // page region instead of selecting text — for figures and scans.
-            let area_bg = if self.selecting && self.area_mode {
-                style.placeholder_bg
-            } else {
-                Hsla { a: 0.0, ..style.bg }
-            };
-            let area = div()
-                .id("pdf-area")
-                .flex()
-                .flex_col()
-                .items_center()
-                .justify_center()
-                .gap(px(1.0))
-                .min_w(px(20.0))
-                .px(px(6.0))
-                .py(px(1.0))
-                .rounded(px(4.0))
-                .cursor_pointer()
-                .text_color(style.header_fg)
-                .bg(area_bg)
-                .hover(|s| s.bg(style.placeholder_bg))
-                .child("⬚")
-                .child(div().w(px(12.0)).h(px(2.0)).rounded(px(1.0)).bg(active))
-                .on_click(cx.listener(|this, _, _window, cx| this.toggle_area_mode(cx)))
-                .tooltip(self.tip("Area highlight — drag a box over a region"));
-
             // Color-picker row, joining the popover stack below the header.
             if self.palette_open && !self.palette.is_empty() {
                 let mut row = div()
@@ -3106,6 +3425,7 @@ impl Render for PdfView {
 
         let root = div()
             .track_focus(&self.focus)
+            .when(self.pose, |d| d.cursor(gpui::CursorStyle::Crosshair))
             // Ajout lecteur-pdf : boutons « precedent / suivant » de la souris.
             .on_mouse_down(MouseButton::Navigate(gpui::NavigationDirection::Back), cx.listener(|this, _, _, cx| this.retour(cx)))
             .on_mouse_down(MouseButton::Navigate(gpui::NavigationDirection::Forward), cx.listener(|this, _, _, cx| this.avancer(cx)))
@@ -3119,6 +3439,16 @@ impl Render for PdfView {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, _ev: &MouseDownEvent, window, cx| {
+                    #[cfg(feature = "markup")]
+                    if std::mem::take(&mut this.pose) {
+                        match this.point_to_page(_ev.position) {
+                            Some((pg, n)) => cx.emit(PdfEvent::Commenter(pg, n.x, n.y)),
+                            None => cx.emit(PdfEvent::Commenter(usize::MAX, 0.0, 0.0)),
+                        }
+                        cx.stop_propagation();
+                        cx.notify();
+                        return;
+                    }
                     window.focus(&this.focus, cx);
                     #[cfg(feature = "markup")]
                     {
@@ -3273,13 +3603,7 @@ impl Render for PdfView {
                 }
                 // Raccourcis ajoutes pour le lecteur : fleches, espace, lettres.
                 let shift = ev.keystroke.modifiers.shift;
-                let defiler = |this: &mut Self, d: f32, cx: &mut Context<Self>| {
-                    let off = this.scroll.offset();
-                    let max = f32::from(this.scroll.max_offset().y);
-                    let y = (f32::from(off.y) + d).clamp(-max, 0.0);
-                    this.scroll.set_offset(point(off.x, px(y)));
-                    cx.notify();
-                };
+                let defiler = |this: &mut Self, d: f32, cx: &mut Context<Self>| this.glisser_de(d, cx);
                 if !secondary && !ev.keystroke.modifiers.alt {
                     match key {
                         "right" => { this.next_page(cx); return; }
@@ -3296,6 +3620,7 @@ impl Render for PdfView {
                         "w" => { this.fit_width(cx); return; }
                         "p" => { this.fit_page(cx); return; }
                         "t" => { this.toggle_toc(cx); return; }
+                        "r" if shift => { this.tourner_gauche(cx); return; }
                         "r" => { this.tourner(cx); return; }
                         "g" => { this.page_input.get_or_insert_with(String::new); cx.notify(); return; }
                         _ => {}
@@ -3480,7 +3805,7 @@ impl Render for PdfView {
         // right edge. `None` when the whole document fits (or before first layout), so
         // it only appears when there's something to scroll. The track is transparent
         // and event-transparent (no id/handlers) — only the thumb is grabbable.
-        let scrollbar = self.scrollbar_metrics().map(|m| {
+        let scrollbar = self.scrollbar_metrics().filter(|_| !self.hote).map(|m| {
             let thumb_bg = Hsla {
                 a: 0.45,
                 ..style.header_muted
@@ -3555,7 +3880,7 @@ impl Render for PdfView {
         let scroll_top_btn = {
             let viewport_h = f32::from(self.scroll.bounds().size.height);
             let scroll_y = f32::from(-self.scroll.offset().y).max(0.0);
-            (viewport_h > 1.0 && scroll_y > viewport_h * 0.5).then(|| {
+            (!self.hote && viewport_h > 1.0 && scroll_y > viewport_h * 0.5).then(|| {
                 div()
                     .id("pdf-scroll-top")
                     .absolute()
@@ -3700,8 +4025,8 @@ impl Render for PdfView {
                                     .flex()
                                     .flex_col()
                                     .map(|d| if page_large { d.items_start().px(px(PAGE_GAP)) } else { d.items_center() })
-                                    .gap(px(PAGE_GAP))
-                                    .py(px(PAGE_PAD_Y))
+                                    .gap(px(ecart_rangees()))
+                                    .py(px(marge_haut()))
                                     // Scrolling doesn't re-run render on its own; notify so
                                     // the next frame re-runs `ensure_window` + page counter.
                                     .on_scroll(cx.listener(|_this, _ev, _window, cx| {
@@ -3718,7 +4043,7 @@ impl Render for PdfView {
                                     let toc = false;
                                     move |bornes, _, window, _| {
                                         let ent = ent.clone();
-                                        window.on_mouse_event(move |ev: &gpui::ScrollWheelEvent, phase, window, cx| {
+                                        window.on_mouse_event(move |ev: &gpui::ScrollEvent, phase, window, cx| {
                                             if phase != gpui::DispatchPhase::Capture || !bornes.contains(&ev.position) {
                                                 return;
                                             }
@@ -3729,11 +4054,30 @@ impl Render for PdfView {
                                             let _ = ent.update(cx, |this, cx| {
                                                 let d = ev.delta.pixel_delta(window.line_height());
                                         let dx = if f32::from(d.x).abs() > 0.0 { f32::from(d.x) } else if ev.modifiers.shift { f32::from(d.y) } else { 0.0 };
+                                        // Ajout lecteur-pdf : Ctrl + molette = zoom autour du pointeur.
+                                        if ev.modifiers.control {
+                                            let dy = f32::from(d.y);
+                                            if dy != 0.0 {
+                                                if dy < 0.0 && this.hote && this.zoom_factor() <= MIN_ZOOM + 0.01 {
+                                                    cx.emit(PdfEvent::Ensemble);
+                                                    cx.stop_propagation();
+                                                    return;
+                                                }
+                                                this.fit = None;
+                                                let p = ev.position - bornes.origin;
+                                                let z = this.zoom_factor() * (dy * 0.0022).clamp(-0.25, 0.25).exp();
+                                                this.zoomer(z, Some((f32::from(p.x), f32::from(p.y))), cx);
+                                            }
+                                            cx.stop_propagation();
+                                            return;
+                                        }
                                         // Ajout lecteur-pdf : « une page a la fois » : chaque cran tourne une page.
-                                        if this.mise_en_page == 1 && dx == 0.0 && !ev.modifiers.control {
+                                        this.activer();
+                                        let tient = hauteur_pages(&this.dims, this.page_width(), rangee_de(this.current_page_index())) <= haut_vue() + 1.0;
+                                        if this.page_par_page() && tient && dx == 0.0 && !ev.modifiers.control {
                                             let dy = f32::from(d.y);
                                             if dy.abs() > 0.5 {
-                                                if this.dernier_cran.is_none_or(|t| t.elapsed().as_millis() > 220) {
+                                                if this.dernier_cran.is_none_or(|t| t.elapsed().as_millis() > 260) {
                                                     this.dernier_cran = Some(std::time::Instant::now());
                                                     if dy < 0.0 { this.next_page(cx) } else { this.prev_page(cx) }
                                                 }
@@ -3746,13 +4090,8 @@ impl Render for PdfView {
                                         if dx == 0.0 && !ev.modifiers.control && matches!(ev.delta, gpui::ScrollDelta::Lines(_)) {
                                             let dy = f32::from(d.y) * 1.4;
                                             if dy != 0.0 {
-                                                let max_y = f32::from(this.scroll.max_offset().y).max(0.0);
-                                                this.saut = None;
-                                                this.saut_pos = None;
-                                                let depart = this.cible_y.unwrap_or(f32::from(this.scroll.offset().y));
-                                                this.cible_y = Some((depart + dy).clamp(-max_y, 0.0));
+                                                this.glisser_de(dy, cx);
                                                 cx.stop_propagation();
-                                                cx.notify();
                                                 return;
                                             }
                                         }
@@ -4020,7 +4359,8 @@ impl PdfView {
     pub fn current_page_number(&self) -> usize {
         if self.dims.is_empty() { 0 } else { self.current_page_index() + 1 }
     }
-    pub fn zoom_factor(&self) -> f32 { self.zoom }
+    /// Zoom vise (celui d'arrivee pendant une animation).
+    pub fn zoom_factor(&self) -> f32 { self.zoom_anime.map(|a| a.vers).unwrap_or(self.zoom) }
     pub fn fits_width(&self) -> bool { matches!(self.fit, Some(FitMode::Width)) }
     pub fn fits_page(&self) -> bool { matches!(self.fit, Some(FitMode::Page)) }
     pub fn is_toc_open(&self) -> bool { self.toc_open }
@@ -4227,7 +4567,8 @@ impl PdfView {
             self.on_search_query_changed(cx);
             return;
         }
-        // Raccourcis a une lettre.
+        // Raccourcis a une lettre (Maj+R tourne dans l'autre sens).
+        if text == "R" { return self.tourner_gauche(cx); }
         match text.to_lowercase().as_str() {
             "w" => self.fit_width(cx),
             "p" => self.fit_page(cx),
@@ -4237,12 +4578,8 @@ impl PdfView {
             "+" | "=" => self.zoom_in(cx),
             "-" => self.zoom_out(cx),
             " " => {
-                let off = self.scroll.offset();
-                let max = f32::from(self.scroll.max_offset().y);
                 let h = f32::from(self.scroll.bounds().size.height) * 0.9;
-                let y = (f32::from(off.y) - h).clamp(-max, 0.0);
-                self.scroll.set_offset(point(off.x, px(y)));
-                cx.notify();
+                self.glisser_de(-h, cx);
             }
             _ => {}
         }

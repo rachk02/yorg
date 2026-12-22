@@ -70,7 +70,7 @@ unsafe fn dc_grain(r: &Reglages, sombre: bool) -> Option<HDC> {
     let mut bits: *mut c_void = nul();
     let bmp = CreateDIBSection(dc, &bi, DIB_RGB_COLORS, &mut bits, nul(), 0);
     let px = std::slice::from_raw_parts_mut(bits as *mut u8, (t * t * 4) as usize);
-    for (d, s) in px.chunks_exact_mut(4).zip(src.chunks_exact(4)) {
+    for (d, s) in px.as_chunks_mut::<4>().0.iter_mut().zip(src.as_chunks::<4>().0) {
         let a = s[3] as u32;
         let pm = |c: u8| ((c as u32 * a + 127) / 255) as u8;
         d[0] = pm(s[2]); d[1] = pm(s[1]); d[2] = pm(s[0]); d[3] = s[3];
@@ -273,7 +273,7 @@ fn fichier_couverture(f: &Path) -> PathBuf {
     dossier_donnees().join("couvertures").join(format!("{}.png", cle_fichier(f)))
 }
 fn taille_lisible(o: u64) -> String {
-    if o >= 1 << 20 { format!("{:.1} Mo", o as f64 / 1048576.).replace('.', ",") } else { format!("{} Ko", (o + 1023) / 1024) }
+    if o >= 1 << 20 { format!("{:.1} Mo", o as f64 / 1048576.).replace('.', ",") } else { format!("{} Ko", o.div_ceil(1024)) }
 }
 fn depuis(secs: u64) -> String {
     let maintenant = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
@@ -287,9 +287,9 @@ fn nom_doc(p: &Path) -> String {
 // ---------- Etat ----------
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Zone {
-    Rien, Reglages, Bascule, AjouterFichiers, AjouterDossier, ActionFichiers, ActionDossier,
+    Rien, Reglages, Bascule, AjouterFichiers, AjouterDossier,
     Ligne(usize), Retirer(usize), Tuile(usize), DetailOuvrir, DetailFermer, DetailExplorer, DetailPanneau,
-    Raccourcis, OuvrirCentre, Min, Max, Fermer, AideFond, AidePanneau,
+    OuvrirCentre, Min, Max, Fermer, AideFond, AidePanneau,
 }
 
 struct App {
@@ -351,6 +351,7 @@ fn texte_multi(dc: HDC, s: &str, r: RECT, police: HFONT, couleur: u32) {
 }
 
 /// Touches d'un raccourci, chacune dans sa case, alignees a droite de `droite`.
+#[allow(clippy::too_many_arguments)]
 fn dessiner_touches(g: *mut c_void, dc: HDC, combinaison: &str, droite: i32, y: i32, haut: i32, police: HFONT, p: &Pal, dpi: i32) {
     let s = |v: i32| v * dpi / 96;
     let groupes = touches(combinaison);
@@ -451,6 +452,7 @@ impl App {
 
     /// Couverture dans un rectangle arrondi (la page remplit la largeur, le bas est coupe) ;
     /// sans couverture, une page grise avec l'icone. `clip` : zone de dessin a retablir.
+    #[allow(clippy::too_many_arguments)]
     fn dessiner_couverture(&mut self, g: *mut c_void, dc: HDC, f: &Path, r: RECT, rayon: f32, p: &Pal, clip: RECT, f_mini: HFONT) {
         let dpi = self.dpi;
         let s = move |v: i32| v * dpi / 96;
@@ -500,6 +502,7 @@ impl App {
             GdipSetInterpolationMode(g, 7);
         }
         let argb = |c: u32| 0xff000000 | c;
+        let accent = if self.sombre { 0xffd6a9c8 } else { 0xff4a2f44u32 };
         let f_norm = police(s(13), false);
         let f_gras = police(s(13), true);
         let f_petit = police(s(12), false);
@@ -553,11 +556,11 @@ impl App {
                 let x = larg - s(8) - s(28) * (2 - k as i32);
                 let r = rc(x, bande_bas - s(26), x + s(26), bande_bas);
                 if survol == *z { arrondi(g, r, s(6) as f32, p.survol); }
-                icone(dc, ico, r.left + s(5), r.top + s(5), s(16), p.doux);
+                icone(dc, ico, r.left + s(4), r.top + s(4), s(18), p.texte);
                 self.zones.push((r, *z));
             }
             let haut_liste = haut + marge + s(2);
-            let bas_liste = cl.bottom - s(82);
+            let bas_liste = cl.bottom - s(50);
             self.zone_barre = rc(0, haut_liste, larg, bas_liste);
             self.lignes = self.biblio.lignes();
             let mut pos = Vec::with_capacity(self.lignes.len());
@@ -571,8 +574,7 @@ impl App {
                 pos.push(y);
                 y += s(31);
             }
-            let y_actions = y + s(8);
-            let total = y_actions + s(62);
+            let total = y + s(8);
             let max = (total - (bas_liste - haut_liste)).max(0);
             self.defil_barre = self.defil_barre.clamp(0, max);
             let base = haut_liste - self.defil_barre;
@@ -603,7 +605,7 @@ impl App {
                     }
                     _ => {
                         let f = self.biblio.chemin_ligne(&l).unwrap_or_default();
-                        icone(dc, "fichier", r.left + s(8), r.top + s(7), s(16), p.doux);
+                        icone(dc, "fichier", r.left + s(7), r.top + s(6), s(18), p.texte);
                         texte(dc, &nom_doc(&f), rc(r.left + s(32), r.top, droite, r.bottom), f_norm, p.texte, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
                     }
                 }
@@ -615,37 +617,19 @@ impl App {
                     self.zones.push((couper(x), Zone::Retirer(i)));
                 }
             }
-            for (k, (z, ico, t, touche)) in [(Zone::ActionFichiers, "fichier-plus", "Ajouter des fichiers", "Ctrl+O"), (Zone::ActionDossier, "dossier-plus", "Ajouter un dossier", "Ctrl+Maj+O")].iter().enumerate() {
-                let y = base + y_actions + s(31) * k as i32;
-                let r = rc(s(8), y, larg - s(8), y + s(30));
-                if !visible(&r) { continue; }
-                let sv = survol == *z;
-                if sv { arrondi(g, r, s(8) as f32, p.survol); }
-                icone(dc, ico, r.left + s(8), r.top + s(7), s(16), p.doux);
-                texte(dc, t, rc(r.left + s(32), r.top, r.right - s(70), r.bottom), f_norm, if sv { p.texte } else { p.doux }, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-                texte(dc, touche, rc(r.right - s(76), r.top, r.right - s(8), r.bottom), f_mini, p.pale, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
-                self.zones.push((couper(r), *z));
-            }
             unsafe {
                 SelectClipRgn(dc, nul());
                 GdipResetClip(g);
             }
 
-            let r = rc(s(8), cl.bottom - s(74), larg - s(8), cl.bottom - s(42));
+            let r = rc(s(8), cl.bottom - s(40), larg - s(8), cl.bottom - s(8));
             let sv = survol == Zone::Reglages;
             if sv { arrondi(g, r, s(8) as f32, p.survol); }
-            icone(dc, "reglages", r.left + s(8), r.top + s(8), s(16), p.doux);
+            icone(dc, "reglages", r.left + s(7), r.top + s(7), s(18), p.texte);
             texte(dc, "Paramètres", rc(r.left + s(32), r.top, r.right - s(50), r.bottom), f_norm, if sv { p.texte } else { p.doux }, DT_LEFT | DT_VCENTER);
             texte(dc, "Ctrl+,", rc(r.right - s(56), r.top, r.right - s(8), r.bottom), f_mini, p.pale, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
             self.zones.push((r, Zone::Reglages));
 
-            let r = rc(s(8), cl.bottom - s(40), larg - s(8), cl.bottom - s(8));
-            let sv = survol == Zone::Raccourcis;
-            if sv { arrondi(g, r, s(8) as f32, p.survol); }
-            icone(dc, "clavier", r.left + s(8), r.top + s(8), s(16), p.doux);
-            texte(dc, "Raccourcis clavier", rc(r.left + s(32), r.top, r.right - s(30), r.bottom), f_norm, if sv { p.texte } else { p.doux }, DT_LEFT | DT_VCENTER);
-            texte(dc, "F1", rc(r.right - s(30), r.top, r.right - s(8), r.bottom), f_mini, p.pale, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
-            self.zones.push((r, Zone::Raccourcis));
         }
         // ----- Carte de contenu : ombre douce, bord fin, coins arrondis -----
         let carte = rc(if self.barre { larg } else { marge }, marge, cl.right - marge, cl.bottom - marge);
@@ -662,24 +646,24 @@ impl App {
         // ----- Barre du haut de la carte -----
         let b = rc(x0 + s(8), y0 + s(6), x0 + s(36), y0 + s(34));
         if survol == Zone::Bascule { arrondi(g, b, s(7) as f32, p.survol); }
-        icone(dc, "barre", b.left + s(5), b.top + s(5), s(18), p.doux);
+        icone(dc, "barre", b.left + s(5), b.top + s(5), s(18), p.texte);
         self.zones.push((b, Zone::Bascule));
         texte(dc, "Yorg", rc(b.right + s(8), y0, carte.right - s(140), y0 + haut), f_gras, p.texte, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
         arrondi(g, rc(x0, y0 + haut, carte.right - 1, y0 + haut + 1), 0.0, p.bordure);
 
         let maxi = unsafe { IsZoomed(self.hwnd) } != 0;
         let boutons = [(Zone::Min, "fen-min"), (Zone::Max, if maxi { "fen-rest" } else { "fen-max" }), (Zone::Fermer, "fen-fermer")];
-        let (bw, bh) = (s(34), s(28));
+        let (bw, bh) = (s(40), s(28));
         let by = y0 + (haut - bh) / 2;
         let droite = carte.right - 1 - s(6);
         for (k, (z, nom)) in boutons.iter().enumerate() {
             let gauche = droite - bw * (3 - k as i32) - s(2) * (2 - k as i32);
             let r = rc(gauche, by, gauche + bw, by + bh);
-            let mut c = p.doux;
+            let mut c = p.texte;
             if survol == *z {
                 if *z == Zone::Fermer { arrondi(g, r, s(7) as f32, 0xffe81123); c = 0xffffff; } else { arrondi(g, r, s(7) as f32, p.survol); }
             }
-            icone(dc, nom, r.left + (bw - s(15)) / 2, r.top + (bh - s(15)) / 2, s(15), c);
+            icone(dc, nom, r.left + (bw - s(16)) / 2, r.top + (bh - s(16)) / 2, s(16), c);
             self.zones.push((r, *z));
         }
 
@@ -730,7 +714,7 @@ impl App {
                 GdipSetClipRectI(g, clip.left, clip.top, clip.right - clip.left, clip.bottom - clip.top, 0);
             }
             let noms = ["En cours", "À lire", "Terminés"];
-            let teintes = [0xff3a85f7u32, 0xffa0a3a8, 0xff4caf50];
+            let teintes = [0xffe8734au32, 0xffa0a3a8, 0xff4caf50];
             let mut y = corps.top + s(20) - self.defil_grille;
             for (gi, gr) in groupes.iter().enumerate() {
                 if gr.is_empty() { continue; }
@@ -755,7 +739,7 @@ impl App {
                     let ici = choisi.as_ref() == Some(f);
                     let sv = survol == Zone::Tuile(idx);
                     if ici {
-                        arrondi(g, rc(x - s(4), ty - s(4), x + tw + s(4), ty + th + s(4)), s(12) as f32, 0xff3a85f7);
+                        arrondi(g, rc(x - s(4), ty - s(4), x + tw + s(4), ty + th + s(4)), s(12) as f32, accent);
                         arrondi(g, rc(x - s(2), ty - s(2), x + tw + s(2), ty + th + s(2)), s(10) as f32, argb(p.contenu));
                     } else {
                         arrondi(g, rc(x - 1, ty, x + tw + 1, ty + th + s(3)), s(9) as f32, if sv { 0x30000000 } else { 0x16000000 });
@@ -767,7 +751,7 @@ impl App {
                         let piste = rc(x + s(8), ty + th - s(12), x + tw - s(8), ty + th - s(8));
                         arrondi(g, piste, s(2) as f32, 0x66000000);
                         let l = ((piste.right - piste.left) as usize * (pg + 1) / tot) as i32;
-                        arrondi(g, rc(piste.left, piste.top, piste.left + l.max(s(4)), piste.bottom), s(2) as f32, 0xff3a85f7);
+                        arrondi(g, rc(piste.left, piste.top, piste.left + l.max(s(4)), piste.bottom), s(2) as f32, accent);
                     }
                     texte(dc, &nom_doc(f), rc(x, ty + th + s(7), x + tw, ty + th + s(25)), if sv || ici { f_gras } else { f_norm }, p.texte, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS | DT_SINGLELINE);
                     let meta = match gi { 0 if tot > 0 => format!("{} % lu", (pg + 1) * 100 / tot), 0 => format!("Page {}", pg + 1), 2 => "Terminé".to_string(), _ => "Pas encore ouvert".to_string() };
@@ -876,7 +860,7 @@ impl App {
 
         let ecart = s(8);
         let sw = (pn.right - pn.left - 2 * pad - 2 * ecart) / 3;
-        let lu = if tot > 0 { format!("{} %", (pg + 1) * 100 / tot) } else { "0 %".to_string() };
+        let lu = format!("{} %", ((pg + 1) * 100).checked_div(tot).unwrap_or(0));
         let page = if tot > 0 { format!("{} / {}", pg + 1, tot) } else { "Début".to_string() };
         let ouvert = match self.ouverture(f) { 0 => "Jamais".to_string(), t => depuis(t) };
         for (k, (titre, val)) in [("Lu", lu), ("Page", page), ("Ouvert", ouvert)].iter().enumerate() {
@@ -1111,8 +1095,8 @@ fn lancer_avec(chemin: Option<PathBuf>) {
         a.visualiseur = true;
         return;
     }
-    static mut COMPTEUR: u32 = 0;
-    let nom_evt = unsafe { COMPTEUR += 1; format!("Local\\LecteurPDF-pret-{}-{}", GetCurrentProcessId(), COMPTEUR) };
+    static COMPTEUR: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(1);
+    let nom_evt = format!("Local\\LecteurPDF-pret-{}-{}", std::process::id(), COMPTEUR.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     let evt = unsafe { CreateEventW(nul(), 1, 0, w(&nom_evt).as_ptr()) };
     let mut cmd = w(&format!(
         "\"{}\" --coquille {} --bornes {} {} {} {}{} --barre {} {}",
@@ -1180,8 +1164,8 @@ fn agir(z: Zone) {
     let a = app();
     match z {
         Zone::Bascule => { a.barre = !a.barre; redessiner(); }
-        Zone::AjouterFichiers | Zone::ActionFichiers | Zone::OuvrirCentre => demander_fichier(),
-        Zone::AjouterDossier | Zone::ActionDossier => demander_dossier(),
+        Zone::AjouterFichiers | Zone::OuvrirCentre => demander_fichier(),
+        Zone::AjouterDossier => demander_dossier(),
         Zone::Ligne(i) => match a.lignes.get(i).cloned() {
             Some(Ligne::Dossier(k)) => {
                 if let Some(d) = a.biblio.dossiers.get_mut(k) { d.ouvert = !d.ouvert; }
@@ -1207,7 +1191,6 @@ fn agir(z: Zone) {
         Zone::DetailExplorer => if let Some(p) = &a.choisi {
             let _ = std::process::Command::new("explorer").arg(format!("/select,{}", p.display())).spawn();
         },
-        Zone::Raccourcis => { a.aide = !a.aide; redessiner(); }
         Zone::Reglages => lancer_reglages(),
         Zone::AideFond => { a.aide = false; redessiner(); }
         Zone::Min => unsafe { ShowWindow(a.hwnd, SW_MINIMIZE); },
