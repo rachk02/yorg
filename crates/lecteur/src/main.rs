@@ -14,7 +14,9 @@ use gpui::{
 use gpui_pdf::{PdfStyle, PdfView};
 
 mod champ;
+mod section;
 mod vues;
+use section::Section;
 
 actions!(lecteur, [Ouvrir, BasculerBarre, Fermer, Quitter, PleinEcran, Aide, OuvrirReglages, BasculerSignet, ModeZen, AjouterDossier, BasculerInfos, OngletSuivant, OngletPrecedent]);
 
@@ -764,6 +766,11 @@ struct Lecteur {
     /// Fondu d'un document a l'autre.
     fondu: Option<std::time::Instant>,
     bascule_t: Option<std::time::Instant>,
+    /// Parties gardees d'une image a l'autre : le defilement ne les recalcule pas.
+    cote: Entity<Section>,
+    bord: Entity<Section>,
+    /// L'etat a change depuis la derniere image (faux quand seul le document a bouge).
+    change: bool,
     _abonnements: Vec<Subscription>,
 }
 
@@ -811,7 +818,9 @@ impl Lecteur {
             reglages, systeme_sombre, panneau_reglages: reglages_ouverts, mode_reglages: reglages_ouverts, grain: None,
             glisse: None, bornes_curseurs: Rc::default(), rubrique: 0, zoom_en_attente: false, dernier_etat: None, precedente: None, bascule_t: None,
             signets: Vec::new(), reprise: None, zen: false, barre_zen: false, menu: false, sortants: Vec::new(), fondu: None,
-            _abonnements: vec![apparence, activation],
+            cote: Section::nouvelle(|l, p, cx| l.barre_laterale(p, cx), cx),
+            bord: Section::nouvelle(|l, p, cx| l.tranche(p, cx), cx), change: true,
+            _abonnements: vec![apparence, activation, cx.observe_self(|this, _| this.change = true)],
         };
         // Fenetre reduite : les images des pages sont liberees ; elles se redessinent
         // quand la fenetre revient. Verification legere toutes les 2 secondes.
@@ -1096,7 +1105,7 @@ impl Lecteur {
         self.fiche = None;
         self.couverture_faite = false;
         // La barre de titre suit l'etat du document (page courante, zoom...).
-        self._abonnements.truncate(2);
+        self._abonnements.truncate(3);
         // La barre ne se redessine que si l'etat du document change (pas a chaque image du defilement).
         self._abonnements.push(cx.observe(&vue, |this: &mut Lecteur, _, cx| {
             let e = this.etat(cx);
@@ -1222,7 +1231,7 @@ impl Lecteur {
         for v in vues {
             v.update(cx, |v, cx| v.release(window, cx));
         }
-        self._abonnements.truncate(2);
+        self._abonnements.truncate(3);
         self.courant = None;
         self.dernier_etat = None;
         self.reprise = None;
@@ -2455,8 +2464,12 @@ impl Render for Lecteur {
                 v.update(cx, |v, cx| v.reprendre(cx));
             }
         }
-        nouvelle_trame(cx.entity_id());
-        self.trame_miniatures(window, cx);
+        // Les parties gardees ne redemandent pas leurs valeurs animees ni leurs miniatures : on
+        // n'oublie celles qui ne servent plus que lorsque tout est recalcule.
+        if std::mem::take(&mut self.change) {
+            nouvelle_trame(cx.entity_id());
+            self.trame_miniatures(window, cx);
+        }
         self.sortants.retain(|s| s.2.elapsed().as_secs_f32() < DEPART_ONGLET);
         let p = palette(self.sombre.get());
         let maximisee = window.is_maximized();
@@ -2518,7 +2531,7 @@ impl Render for Lecteur {
         let l_carte = f32::from(window.viewport_size().width) - if (self.barre || self.panneau_reglages) && !self.zen { LATERALE } else { 0. } - if self.infos { 330. } else { 0. };
         let t_marge = self.marge_visible(l_carte);
         let notes = self.marge_notes(t_marge, p, window, cx);
-        let tranche = self.vue.is_some().then(|| self.tranche(p, cx));
+        let tranche = self.vue.is_some().then(|| Section::poser(&self.bord, vues::L_TRANCHE));
         let t_ensemble = anime("ensemble", oui(self.vs.ensemble && self.vue.is_some()), 220);
         let ensemble = (t_ensemble > 0. && self.vue.is_some()).then(|| self.vue_ensemble(t_ensemble, f32::from(window.viewport_size().width), p, cx));
         let contenu: gpui::AnyElement = match (&self.vue, &self.precedente) {
@@ -2612,7 +2625,7 @@ impl Render for Lecteur {
                 let arrivee = apparait(if self.panneau_reglages { "cote-reglages" } else { "cote-biblio" }, 200);
                 d.when(t > 0., |d| d.child(
                     div().flex_none().h_full().w(px(LATERALE * t)).overflow_hidden().opacity(t * arrivee)
-                        .child(div().w(px(LATERALE)).h_full().ml(px((t - 1.) * LATERALE * 0.5)).child(self.barre_laterale(p, cx)))))
+                        .child(div().w(px(LATERALE)).h_full().ml(px((t - 1.) * LATERALE * 0.5)).child(Section::poser(&self.cote, LATERALE)))))
             })
             .child({
                 let zen = self.zen;
@@ -2742,6 +2755,8 @@ fn main() {
                 app_id: Some("yorg".into()),
                 // En veille, la fenetre est voilee des sa creation : elle n'apparait qu'a la demande.
                 focus: attente.is_none(),
+                // Lire a cote d'un autre programme : le defilement garde sa cadence sans le premier plan.
+                inactive_frame_interval: None,
                 ..Default::default()
             },
             move |window, cx| cx.new(|cx| Lecteur::new(initial.clone(), coquille.is_some() || attente.is_some(), barre, reglages_ouverts, window, cx)),

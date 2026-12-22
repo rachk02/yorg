@@ -388,7 +388,7 @@ impl Lecteur {
         // (distance au bord droit, haut, largeur, hauteur, couleur) : une seule passe de dessin.
         let mut barres: Vec<(f32, f32, f32, f32, Hsla)> = Vec::with_capacity(160);
         let souris = self.vs.apercu.map(|a| a.1);
-        // Ou l'on en est : un repere epais, dans l'encre qui tranche le plus sur le fond du theme.
+        // Ou l'on en est : un trait fin, dans l'encre qui tranche le plus sur le fond du theme.
         let repere = anime("tranche-repere", y(e.page.saturating_sub(1) as f32), 160);
         // Beaucoup de pages : un trait pour plusieurs. Peu de pages : quelques traits par page.
         let (saut, sous) = if pas < 5. { ((5. / pas).ceil() as usize, 1) } else { (1, ((pas / 7.) as usize).clamp(1, 6)) };
@@ -396,8 +396,8 @@ impl Lecteur {
             let c = chapitres.range(i..i + saut).next().is_some();
             for s in 0..sous {
                 let haut = y(i as f32 + s as f32 / sous as f32);
-                // De l'air autour du repere : il se lit d'un coup d'oeil.
-                if (haut - repere).abs() < 5. { continue; }
+                // Pas deux traits colles : le repere resterait fin mais paraitrait epais.
+                if (haut - repere).abs() < 1.5 { continue; }
                 // Sous la souris, les traits s'allongent en vague, sans rien a animer.
                 let t = souris.map_or(0., |m| (1. - (haut - m).abs() / 22.).max(0.));
                 let l = if c && s == 0 { 18. } else { 12. };
@@ -407,7 +407,7 @@ impl Lecteur {
         for &s in &self.signets {
             barres.push((8., y(s as f32) + 1., 20., 7., h_ruban()));
         }
-        barres.push((7., repere - 1., 27., 3., encre_sur(p.fond_pages)));
+        barres.push((9., repere, 23., 1., encre_sur(p.fond_pages)));
         for s in &self.surlignages {
             d = d.child(div().absolute().right(px(2.)).top(px(y(s.page as f32 + s.y.clamp(0., 0.98)) - 2.)).child(pastille(couleur_surlignage(&s.couleur), 5.)));
         }

@@ -366,6 +366,25 @@ fn hauteur_rangee(dims: &[(f32, f32)], page_width: f32, r: usize) -> f32 {
 fn haut_rangee(dims: &[(f32, f32)], page_width: f32, r: usize) -> f32 {
     marge_haut() + (0..r).map(|k| hauteur_rangee(dims, page_width, k) + ecart_rangees()).sum::<f32>()
 }
+/// Rangees a poser pour cette position : celles de la vue et une demi-vue de part et d'autre.
+/// (premiere, derniere, hauteur au-dessus, hauteur au-dessous), sans les marges de la colonne.
+fn rangees_proches(dims: &[(f32, f32)], page_width: f32, scroll_y: f32, vue: f32) -> (usize, usize, f32, f32) {
+    let n = nb_rangees(dims.len());
+    // Avant la premiere mise en page, la hauteur de la vue n'est pas connue.
+    let vue = if vue > 1.0 { vue } else { 1400.0 };
+    let (haut, bas) = (scroll_y - vue * 0.5, scroll_y + vue * 1.5);
+    let (mut y, mut avant, mut apres) = (marge_haut(), 0.0, 0.0);
+    let mut bornes: Option<(usize, usize)> = None;
+    for r in 0..n {
+        let pas = hauteur_rangee(dims, page_width, r) + ecart_rangees();
+        if y + pas < haut && r + 1 < n { avant += pas; }
+        else if y > bas && bornes.is_some() { apres += pas; }
+        else { bornes = Some((bornes.map_or(r, |b| b.0), r)); }
+        y += pas;
+    }
+    let (a, b) = bornes.unwrap_or((0, 0));
+    (a, b, avant, apres)
+}
 /// Largeur occupee par une rangee de pages.
 fn largeur_rangee(page_width: f32) -> f32 {
     if deux_pages() { 2.0 * page_width + ecart_pages() } else { page_width }
@@ -933,6 +952,8 @@ pub struct PdfView {
     /// Per-page render state; only pages near the viewport hold a bitmap.
     pages: Vec<Slot>,
     scroll: ScrollHandle,
+    /// Ajout lecteur-pdf : premiere et derniere rangees posees (voir `rangees_proches`).
+    posees: std::cell::Cell<(usize, usize)>,
     /// While the scrollbar thumb is being dragged: the pointer's vertical offset (px)
     /// from the thumb's top at grab time, so the thumb tracks the cursor. `None` when
     /// not dragging the scrollbar.
@@ -1148,6 +1169,7 @@ impl PdfView {
             dims: Vec::new(),
             pages: Vec::new(),
             scroll: ScrollHandle::new(),
+            posees: Default::default(),
             scrollbar_drag: None,
             fit: None,
             fit_viewport: (0.0, 0.0),
@@ -1291,7 +1313,7 @@ impl PdfView {
         page: usize,
         nrect: (f32, f32, f32, f32),
     ) -> Option<Bounds<Pixels>> {
-        let cb = self.scroll.bounds_for_item(page)?;
+        let cb = self.cadre_rangee(page)?;
         let (nx, ny, nw, nh) = nrect;
         let w = f32::from(cb.size.width);
         let h = f32::from(cb.size.height);
@@ -1331,7 +1353,7 @@ impl PdfView {
         }
         let (x0, y0, x1, y1) = field.rect;
         let nrect = (x0 / pw, 1.0 - y1 / ph, (x1 - x0) / pw, (y1 - y0) / ph);
-        let cb = self.scroll.bounds_for_item(field.page)?;
+        let cb = self.cadre_rangee(field.page)?;
         let vp = self.scroll.bounds();
         // Window-space y of the field at the current offset (bounds_for_item is
         // the unscrolled frame; window y = frame y + offset — see point_to_page).
@@ -1891,8 +1913,9 @@ impl PdfView {
         if en_rangees() {
             let pw = self.page_width();
             let x = f32::from(pos.x);
-            for r in 0..nb_rangees(self.dims.len()) {
-                let Some(cb) = self.scroll.bounds_for_item(r) else { continue };
+            let (premiere, derniere) = self.posees.get();
+            for r in premiere..=derniere.min(nb_rangees(self.dims.len()).saturating_sub(1)) {
+                let Some(cb) = self.cadre_rangee(r) else { continue };
                 let centre = (hauteur_rangee(&self.dims, pw, r) - hauteur_pages(&self.dims, pw, r)) / 2.0;
                 let top = f32::from(cb.origin.y) + centre;
                 let (a, b) = pages_de(r, self.dims.len());
@@ -1910,8 +1933,9 @@ impl PdfView {
             }
             return None;
         }
-        for i in 0..self.dims.len() {
-            let Some(cb) = self.scroll.bounds_for_item(i) else {
+        let (premiere, derniere) = self.posees.get();
+        for i in premiere..=derniere.min(self.dims.len().saturating_sub(1)) {
+            let Some(cb) = self.cadre_rangee(i) else {
                 continue;
             };
             let top = f32::from(cb.origin.y);
@@ -2511,6 +2535,14 @@ impl PdfView {
         })
     }
 
+    /// Ajout lecteur-pdf : cadre de la rangee `r`, si elle est posee. Les autres ne sont que deux
+    /// blocs vides, avant et apres.
+    fn cadre_rangee(&self, r: usize) -> Option<gpui::Bounds<gpui::Pixels>> {
+        let (a, b) = self.posees.get();
+        if r < a || r > b { return None; }
+        self.scroll.bounds_for_item(r - a + (a > 0) as usize)
+    }
+
     /// The page across the middle of the viewport.
     fn current_page_index(&self) -> usize {
         self.activer();
@@ -2951,8 +2983,16 @@ impl Render for PdfView {
         // `display_height`. That sum drifts from gpui's pixel-snapped layout (~0.18px per
         // Letter page → ~2 text rows off by page 150 of a long PDF).
         let mut fondus = false;
-        let mut slots: Vec<gpui::AnyElement> = Vec::with_capacity(self.dims.len());
+        // Ajout lecteur-pdf : seules les rangees proches de la vue sont posees ; le reste du livre
+        // est remplace par deux blocs vides. Une image ne coute plus en proportion des pages.
+        let (premiere, derniere, avant, apres) = rangees_proches(
+            &self.dims, page_width, f32::from(-self.scroll.offset().y), f32::from(self.scroll.bounds().size.height),
+        );
+        self.posees.set((premiere, derniere));
+        let mut slots: Vec<gpui::AnyElement> = Vec::with_capacity(8);
+        let mut numeros: Vec<usize> = Vec::with_capacity(8);
         for (i, dim) in self.dims.iter().enumerate() {
+            if !(premiere..=derniere).contains(&rangee_de(i)) { continue; }
             let disp_h = display_height(*dim, page_width);
             let slot = div()
                 .relative()
@@ -3192,17 +3232,18 @@ impl Render for PdfView {
                     .on_click(cx.listener(move |_, _, _, cx| cx.emit(PdfEvent::Ruban(i)))))
             } else { slot };
             slots.push(slot.into_any_element());
+            numeros.push(i);
         }
         if fondus { window.request_animation_frame(); }
         // Ajout lecteur-pdf : pages par rangees (deux pages, livre, ou page par page).
         if en_rangees() {
-            let mut reste: Vec<Option<gpui::AnyElement>> = slots.into_iter().map(Some).collect();
-            let n = reste.len();
-            slots = (0..nb_rangees(n)).map(|r| {
+            let mut reste: std::collections::HashMap<usize, gpui::AnyElement> = numeros.into_iter().zip(slots).collect();
+            let n = self.dims.len();
+            slots = (premiere..=derniere).map(|r| {
                 let (a, b) = pages_de(r, n);
                 let h = hauteur_rangee(&self.dims, page_width, r);
                 let centre = (h - hauteur_pages(&self.dims, page_width, r)) / 2.0;
-                let mut prendre = |i: Option<usize>| match i.and_then(|i| reste[i].take()) {
+                let mut prendre = |i: Option<usize>| match i.and_then(|i| reste.remove(&i)) {
                     Some(e) => e,
                     None => div().w(px(page_width)).flex_shrink_0().into_any_element(),
                 };
@@ -3211,6 +3252,10 @@ impl Render for PdfView {
                 if deux_pages() { d.child(prendre(a)).child(prendre(b)) } else { d.child(prendre(a)) }.into_any_element()
             }).collect();
         }
+        // L'espace entre deux rangees est pose par la colonne : le bloc vide en a deja un.
+        let vide = |h: f32| div().flex_shrink_0().w(px(1.0)).h(px((h - ecart_rangees()).max(0.0))).into_any_element();
+        if premiere > 0 { slots.insert(0, vide(avant)); }
+        if derniere + 1 < nb_rangees(total) { slots.push(vide(apres)); }
 
         // Click-to-edit page counter: shows "N / total", or the typed digits while
         // editing (Enter jumps, Esc cancels — handled in `on_key_down`).
@@ -4118,7 +4163,8 @@ impl Render for PdfView {
                                         });
                                     }
                                 })
-                                .absolute()
+                                // Sans ancrage, le calque se placait sous la vue et ne captait rien.
+                                .absolute().top_0().left_0()
                                 .size_full(),
                             )
                             .children(scrollbar)
