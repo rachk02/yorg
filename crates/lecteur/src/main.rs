@@ -1125,6 +1125,8 @@ impl Lecteur {
                 this.couverture_faite = true;
                 this.produire_couverture(cx);
                 this.chercher_titres(cx);
+                // Document ouvert avec le plan deja affiche : ses titres sont cherches aussi.
+                if this.barre && this.vs.cote == vues::PLAN { this.montrer_panneau(vues::PLAN, cx); }
             }
             if e != this.dernier_etat || this.precedente.is_some() {
                 this.dernier_etat = e;

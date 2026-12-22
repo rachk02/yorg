@@ -22,11 +22,12 @@
 - Les liens internes et les plans à destinations nommées, fréquents dans les livres, fonctionnent.
 - Plan automatique des gros livres sans sommaire préparé sur quatre fils, sans les titres courants répétés.
 - Le texte copié ne coupe plus les nombres qui contiennent un 1 (« 2016 » devenait « 20 1 6 »).
-- En-tête d'un seul fond, sans bande blanche : l'onglet actif est une pastille claire, et le chapitre en cours ouvre le plan. Les onglets portent des noms lisibles.
+- En-tête d'un seul fond, sans bande blanche : l'onglet actif est une pastille claire, avec le titre du chapitre en cours dessous. Les onglets portent des noms lisibles.
 - Repère de lecture plus foncé sur la tranche, contrasté dans toutes les couleurs de thème.
 - Correction : la bulle d'aide du ruban et des boutons posés sur la page était noire sur noir.
 - Défilement bien plus léger : seules les pages proches de l'écran sont posées, et le panneau et la tranche ne se redessinent que s'ils changent. Une image se calcule en 2 ms environ au lieu de 12 sur un livre de 409 pages.
 - Correction : la molette sautait d'un cran à l'autre au lieu de glisser, et Ctrl + molette ne zoomait pas.
+- Le plan s'ouvre à l'endroit de la lecture et la suit : la ligne en cours est une pastille claire avec un trait de couleur, et les titres qui la contiennent restent bien lisibles.
 - Transitions douces : panneaux, onglets, menus, dossiers, survols, mode lecture, zoom et passage d'un document à l'autre. Réglage « Animations » dans Apparence.
 - Le zoom garde sous les yeux l'endroit qu'on lisait, au lieu de revenir en haut de la page. Ctrl et la molette zooment autour du pointeur.
 - Les flèches et la barre d'espace défilent en douceur, comme la molette.

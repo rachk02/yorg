@@ -38,6 +38,10 @@ pub struct Vues {
     pub ensemble: bool,
     pub mini: Miniatures,
     defil_pages: UniformListScrollHandle,
+    defil_plan: UniformListScrollHandle,
+    /// Ligne du plan deja amenee a l'ecran, et derniere ligne cliquee (ligne, page).
+    plan_vu: Cell<Option<usize>>,
+    plan_clic: Option<(usize, usize)>,
     defil_ensemble: UniformListScrollHandle,
     apercu: Option<(usize, f32)>,
     bornes_tranche: Rc<Cell<Bounds<gpui::Pixels>>>,
@@ -53,7 +57,7 @@ impl Default for Vues {
     fn default() -> Self {
         Self {
             cote: BIBLIO, mise: 0, papier: 0, volet: false, ensemble: false, mini: Miniatures::default(),
-            defil_pages: UniformListScrollHandle::new(), defil_ensemble: UniformListScrollHandle::new(),
+            defil_pages: UniformListScrollHandle::new(), defil_plan: UniformListScrollHandle::new(), plan_vu: Cell::new(None), plan_clic: None, defil_ensemble: UniformListScrollHandle::new(),
             apercu: None, bornes_tranche: Rc::default(), actif: None, champs: HashMap::new(), hauteurs: Rc::default(),
             pose: false, titres: HashMap::new(),
         }
@@ -75,6 +79,8 @@ impl Lecteur {
         self.vs.ensemble = false;
         self.vs.volet = false;
         self.vs.titres.clear();
+        self.vs.plan_vu.set(None);
+        self.vs.plan_clic = None;
     }
 
     /// Affichage retenu pour ce document, sinon celui des parametres. Renvoie la rotation.
@@ -111,8 +117,14 @@ impl Lecteur {
 
     /// Titre du chapitre ou se trouve la page (d'apres le plan).
     fn chapitre(&self, page: usize, cx: &App) -> Option<SharedString> {
-        let v = self.vue.as_ref()?.read(cx);
-        v.plan().iter().take_while(|o| o.page.is_none_or(|p| p <= page)).filter(|o| o.page.is_some()).last().map(|o| o.title.clone().into())
+        self.ligne_plan(page, cx).and_then(|i| self.vue.as_ref()?.read(cx).plan().get(i).map(|o| o.title.clone().into()))
+    }
+    /// Ligne du plan ou se trouve la page : la derniere commencee. Quand plusieurs titres sont
+    /// sur la meme page, celui qu'on vient de cliquer l'emporte.
+    fn ligne_plan(&self, page: usize, cx: &App) -> Option<usize> {
+        if let Some((i, _)) = self.vs.plan_clic.filter(|c| c.1 == page) { return Some(i); }
+        let plan = self.vue.as_ref()?.read(cx).plan();
+        ligne_du_plan(plan.iter().map(|o| o.page), page)
     }
     fn titre_ruban(&self, page: usize, cx: &App) -> SharedString {
         let plan = self.vue.as_ref().and_then(|v| v.read(cx).plan().iter().find(|o| o.page == Some(page)).map(|o| o.title.clone()));
@@ -234,7 +246,7 @@ impl Lecteur {
     pub fn montrer_panneau(&mut self, k: usize, cx: &mut Context<Self>) {
         self.vs.cote = k;
         if let Some(v) = self.vue.clone() {
-            if k == PLAN { v.update(cx, |v, cx| { v.demander_plan(cx); }); }
+            if k == PLAN { self.vs.plan_vu.set(None); v.update(cx, |v, cx| { v.demander_plan(cx); }); }
             if k == PAGES {
                 let page = v.read(cx).page_courante();
                 self.vs.defil_pages.scroll_to_item(page / 2, ScrollStrategy::Center);
@@ -276,23 +288,43 @@ impl Lecteur {
             return div().px(px(18.)).py(px(8.)).text_color(p.texte_doux).child(t).into_any_element();
         }
         let page = self.dernier_etat.as_ref().map(|e| e.pages.1).unwrap_or(0);
-        let ici = v.plan().iter().take_while(|o| o.page.is_none_or(|x| x <= page)).count().saturating_sub(1);
+        let ici = self.ligne_plan(page, cx);
+        // Les titres qui contiennent la ligne en cours restent bien lisibles.
+        let mut parents = Vec::new();
+        if let Some(i) = ici {
+            let mut niveau = v.plan()[i].level;
+            for k in (0..i).rev() {
+                if v.plan()[k].level < niveau { niveau = v.plan()[k].level; parents.push(k); }
+                if niveau == 0 { break; }
+            }
+            // Le plan suit la lecture ; il ne bouge pas si la ligne est deja a l'ecran.
+            if self.vs.plan_vu.replace(ici) != ici { self.vs.defil_plan.scroll_to_item(i, ScrollStrategy::Center); }
+        }
         uniform_list("panneau-plan", n, cx.processor(move |this, r: std::ops::Range<usize>, _, cx| {
             let lignes: Vec<_> = this.vue.as_ref().map(|v| v.read(cx).plan()[r.start.min(n)..r.end.min(n)].to_vec()).unwrap_or_default();
             lignes.into_iter().zip(r).map(|(o, i)| {
                 let cle = format!("plan-{i}");
-                let d = div().id(("plan", i)).h(px(30.)).w(px(LATERALE - 16.)).ml(px(8.)).pl(px(10. + 14. * o.level.min(5) as f32)).pr(px(8.)).rounded(px(7.)).flex().items_center().gap(px(8.))
-                    .text_color(if i == ici { p.accent } else if o.level == 0 { p.texte } else { p.texte_doux })
-                    .when(i == ici, |d| d.font_weight(FontWeight::SEMIBOLD))
+                let (choisi, parent) = (Some(i) == ici, parents.contains(&i));
+                let t = anime(&format!("plan-ici-{i}"), oui(choisi), 170);
+                let d = div().id(("plan", i)).relative().h(px(30.)).w(px(LATERALE - 16.)).ml(px(8.)).pl(px(10. + 14. * o.level.min(5) as f32)).pr(px(8.)).rounded(px(7.)).flex().items_center().gap(px(8.))
+                    .text_color(if choisi || parent || o.level == 0 { p.texte } else { p.texte_doux })
+                    .when(choisi, |d| d.font_weight(FontWeight::SEMIBOLD))
+                    .when(parent, |d| d.font_weight(FontWeight::MEDIUM))
+                    // Ou l'on en est : la meme pastille que le document ouvert, et un trait de couleur.
+                    .when(t > 0., |d| d.child(div().absolute().inset_0().rounded(px(7.)).bg(p.contenu.opacity(t)).when(t > 0.6, |d| d.shadow_sm())
+                        .child(div().absolute().left(px(3.)).top(px(8.)).bottom(px(8.)).w(px(3.)).rounded_full().bg(p.accent.opacity(t)))))
                     .child(div().flex_1().min_w_0().truncate().child(o.title));
                 match o.page {
-                    Some(pg) => d.cursor_pointer().doux(cle, p.survol)
+                    Some(pg) => d.cursor_pointer().map(|d| if choisi { d } else { d.doux(cle, p.survol) })
                         .child(div().text_size(px(11.)).text_color(p.texte_pale).child((pg + 1).to_string()))
-                        .on_click(cx.listener(move |this, _, window, cx| this.aller_page(pg, window, cx))),
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.vs.plan_clic = Some((i, pg));
+                            this.aller_page(pg, window, cx);
+                        })),
                     None => d,
                 }
             }).collect::<Vec<_>>()
-        })).size_full().into_any_element()
+        })).track_scroll(&self.vs.defil_plan).size_full().into_any_element()
     }
 
     fn panneau_notes(&self, p: Pal, cx: &mut Context<Self>) -> AnyElement {
@@ -689,16 +721,10 @@ impl Lecteur {
         let l_recherche = (largeur - 330.).clamp(200., 340.);
         let place = largeur - l_recherche * recherche;
         let chapitre = etat.as_ref().filter(|e| e.charge && !self.vs.ensemble && place > 460.).and_then(|e| self.chapitre(e.pages.1, cx));
-        // Le chapitre ouvre le plan ; son icone est sous celle du panneau, son texte sous l'onglet.
-        // Le reste de la place sert a deplacer la fenetre.
-        let gauche = div().flex_1().flex_basis(px(0.)).min_w_0().h_full().flex().items_center().pr(px(10.)).overflow_hidden()
-            .when_some(chapitre, |d, titre| d.child(div().id("chapitre").min_w_0().h(px(28.)).pl(px(5.)).pr(px(9.)).flex().items_center().gap(px(11.)).rounded(px(7.)).cursor_pointer()
-                .doux("chapitre", p.survol)
-                .child(icone("i/sommaire.svg", p.texte, 18.))
-                .child(div().min_w_0().truncate().text_color(p.texte_doux).child(titre))
-                .tooltip(move |_, cx| cx.new(|_| Bulle("Chapitre en cours : ouvrir le plan".into(), p)).into())
-                .on_click(cx.listener(|this, _, _, cx| { this.barre = true; this.montrer_panneau(PLAN, cx); }))))
-            .child(div().flex_1().h_full().window_control_area(WindowControlArea::Drag));
+        // Titre du chapitre, sous le nom de l'onglet. Toute la place sert a deplacer la fenetre.
+        let gauche = div().flex_1().flex_basis(px(0.)).min_w_0().h_full().flex().items_center().pl(px(34.)).pr(px(10.)).overflow_hidden()
+            .window_control_area(WindowControlArea::Drag)
+            .when_some(chapitre, |d, titre| d.child(div().min_w_0().truncate().text_color(p.texte_doux).child(titre)));
         let mut milieu = div().flex().flex_none().items_center().gap(px(2.));
         let mut droite = div().flex_1().flex_basis(px(0.)).flex().items_center().justify_end().gap(px(3.));
         if let Some(e) = etat.as_ref().filter(|e| e.charge) {
@@ -756,9 +782,22 @@ fn encre_sur(fond: Hsla) -> Hsla {
     if lum > 0.18 { h(0x111214) } else { h(0xffffff) }
 }
 
+/// Derniere ligne du plan commencee a cette page. Une ligne qui renvoie loin devant (annexe,
+/// index cite au debut) n'arrete pas la recherche.
+fn ligne_du_plan(pages: impl Iterator<Item = Option<usize>>, page: usize) -> Option<usize> {
+    pages.enumerate().filter_map(|(i, p)| p.filter(|p| *p <= page).map(|p| (p, i))).max().map(|(_, i)| i)
+}
+
 #[cfg(test)]
 mod essais {
     use super::*;
+    #[test]
+    fn le_plan_suit_la_page() {
+        let plan = [Some(4), None, Some(300), Some(16), Some(16), Some(23), Some(40)];
+        let l = |p| ligne_du_plan(plan.into_iter(), p);
+        assert_eq!((l(0), l(4), l(16), l(22), l(23), l(39)), (None, Some(0), Some(4), Some(4), Some(5), Some(5)));
+        assert_eq!((l(41), l(400)), (Some(6), Some(2)));
+    }
     #[test]
     fn l_encre_tranche_sur_le_fond() {
         let (noir, blanc) = (h(0x111214), h(0xffffff));
