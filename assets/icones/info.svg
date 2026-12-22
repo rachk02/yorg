@@ -1,6 +1,7 @@
-<!-- Hugeicons Free "InformationCircle" (MIT, voir LICENCE-hugeicons.txt), trait de 1,5 px a 18 px -->
-<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-  <circle cx="12" cy="12" r="10" />
-  <path d="M12 16V12" />
-  <path d="M12.125 8.25H12M12.25 8.25C12.25 8.11193 12.1381 8 12 8C11.8619 8 11.75 8.11193 11.75 8.25C11.75 8.38807 11.8619 8.5 12 8.5C12.1381 8.5 12.25 8.38807 12.25 8.25Z" />
+<!-- Hugeicons Free "InformationCircle" (MIT, voir LICENCE-hugeicons.txt), calee sur les pixels par scripts/icones.py -->
+<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M1.731 9C1.731 4.985 5.097 1.731 9.25 1.731C13.126 1.731 16.269 4.985 16.269 9C16.269 13.015 13.126 16.269 9.25 16.269C5.097 16.269 1.731 13.015 1.731 9Z" />
+  <path d="M9.25 11.908L9.25 9" />
+  <path d="M9.338 6.274L9.25 6.274" />
+  <path d="M9.425 6.274C9.425 6.174 9.347 6.092 9.25 6.092C9.146 6.092 9.062 6.174 9.062 6.274C9.062 6.375 9.146 6.456 9.25 6.456C9.347 6.456 9.425 6.375 9.425 6.274Z" />
 </svg>

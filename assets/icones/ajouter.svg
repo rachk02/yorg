@@ -1,4 +1,5 @@
-<!-- Hugeicons Free "PlusSign" (MIT, voir LICENCE-hugeicons.txt), trait de 1,5 px a 18 px -->
-<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M12 4V20M20 12H4" />
+<!-- Hugeicons Free "PlusSign" (MIT, voir LICENCE-hugeicons.txt), calee sur les pixels par scripts/icones.py -->
+<svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
+  <path d="M9.25 3.25L9.25 15.25" />
+  <path d="M15.25 9.25L3.25 9.25" />
 </svg>

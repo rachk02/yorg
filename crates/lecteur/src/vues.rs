@@ -310,7 +310,7 @@ impl Lecteur {
                 .child(div().flex_1().min_w_0().truncate().child(self.titre_ruban(pg, cx)))
                 .child(div().text_size(px(11.)).text_color(p.texte_pale).child((pg + 1).to_string()))
                 .child(div().id(("oter-ruban", pg)).invisible().group_hover("ligne-ruban", |s| s.visible()).size(px(20.)).rounded(px(5.)).flex().items_center().justify_center()
-                    .hover(move |s| s.bg(p.actif)).child(icone("i/croix.svg", p.texte, 13.))
+                    .hover(move |s| s.bg(p.actif)).child(icone("i/croix.svg", p.texte, 18.))
                     .tooltip(move |_, cx| cx.new(|_| Bulle("Retirer le ruban".into(), p)).into())
                     .on_click(cx.listener(move |this, _, _, cx| { cx.stop_propagation(); this.basculer_ruban(pg, cx); })))
                 .on_click(cx.listener(move |this, _, window, cx| this.aller_page(pg, window, cx))));
@@ -385,20 +385,24 @@ impl Lecteur {
         let mut d = div().id("tranche").relative().w(px(L_TRANCHE)).h_full().flex_none().cursor_pointer();
         let chapitres: std::collections::BTreeSet<usize> = self.vue.as_ref()
             .map(|v| v.read(cx).plan().iter().filter(|o| o.level == 0).filter_map(|o| o.page).collect()).unwrap_or_default();
-        let trait_ = |y: f32, l: f32, a: f32| div().absolute().right(px(9.)).top(px(y)).w(px(l)).h(px(1.)).bg(p.texte.opacity(a));
+        // (distance au bord droit, haut, largeur, hauteur, couleur) : une seule passe de dessin.
+        let mut barres: Vec<(f32, f32, f32, f32, Hsla)> = Vec::with_capacity(160);
+        let souris = self.vs.apercu.map(|a| a.1);
         // Beaucoup de pages : un trait pour plusieurs. Peu de pages : quelques traits par page.
         let (saut, sous) = if pas < 5. { ((5. / pas).ceil() as usize, 1) } else { (1, ((pas / 7.) as usize).clamp(1, 6)) };
         for i in (0..n).step_by(saut) {
-            let ici = match vise { Some(v) => (i..i + saut).contains(&v), None => i + saut > e.pages.0 && i <= e.pages.1 };
-            let t = anime(&format!("tranche-{i}"), oui(ici), 140);
+            let ici = vise.is_none() && i + saut > e.pages.0 && i <= e.pages.1;
             let c = chapitres.range(i..i + saut).next().is_some();
             for s in 0..sous {
+                let haut = y(i as f32 + s as f32 / sous as f32);
+                // Sous la souris, les traits s'allongent en vague, sans rien a animer.
+                let t = if ici { 1. } else { souris.map_or(0., |m| (1. - (haut - m).abs() / 22.).max(0.)) };
                 let l = if c && s == 0 { 18. } else { 12. };
-                d = d.child(trait_(y(i as f32 + s as f32 / sous as f32), l + (23. - l) * t, if c && s == 0 { 0.6 } else { 0.24 } + 0.4 * t));
+                barres.push((9., haut, l + (23. - l) * t * t, 1., p.texte.opacity(if c && s == 0 { 0.6 } else { 0.24 } + 0.4 * t)));
             }
         }
         for &s in &self.signets {
-            d = d.child(div().absolute().right(px(8.)).top(px(y(s as f32) + 1.)).w(px(20.)).h(px(7.)).bg(h_ruban()).rounded(px(1.)));
+            barres.push((8., y(s as f32) + 1., 20., 7., h_ruban()));
         }
         for s in &self.surlignages {
             d = d.child(div().absolute().right(px(2.)).top(px(y(s.page as f32 + s.y.clamp(0., 0.98)) - 2.)).child(pastille(couleur_surlignage(&s.couleur), 5.)));
@@ -406,7 +410,12 @@ impl Lecteur {
         let cellule = self.vs.bornes_tranche.clone();
         d = d.child(gpui::canvas(move |b, _, cx| {
             if cellule.replace(b).size != b.size { if let Some(v) = VUE_RACINE.get() { cx.defer(move |cx| cx.notify(v)); } }
-        }, |_, _, _, _| {}).absolute().size_full());
+        }, move |b, _, window, _| {
+            let droite = b.origin.x + b.size.width;
+            for (x, y, l, h, c) in barres {
+                window.paint_quad(gpui::fill(Bounds::new(gpui::point(droite - px(x + l), b.origin.y + px(y.round())), gpui::size(px(l), px(h))), c));
+            }
+        }).absolute().size_full());
         let page_en = move |b: Bounds<gpui::Pixels>, q: gpui::Point<gpui::Pixels>| {
             let h = f32::from(b.size.height) - 32.;
             (((f32::from(q.y - b.origin.y) - 16.) / h.max(1.) * n as f32).max(0.) as usize).min(n - 1)
@@ -415,8 +424,9 @@ impl Lecteur {
                 let b = this.vs.bornes_tranche.get();
                 let i = page_en(b, ev.position);
                 let tire = ev.pressed_button == Some(gpui::MouseButton::Left);
-                if this.vs.apercu.map(|a| a.0) != Some(i) || tire {
-                    this.vs.apercu = Some((i, f32::from(ev.position.y - b.origin.y)));
+                let y = f32::from(ev.position.y - b.origin.y);
+                if this.vs.apercu != Some((i, y)) || tire {
+                    this.vs.apercu = Some((i, y));
                     if let (true, Some(v)) = (tire, this.vue.clone()) { v.update(cx, |v, cx| v.go_to_page_direct(i, cx)); }
                     cx.notify();
                 }
@@ -461,7 +471,7 @@ impl Lecteur {
             let ici = if k == 3 { self.vs.ensemble } else { !self.vs.ensemble && (mise / 2) as usize == k };
             div().id(("mode", k)).h(px(32.)).px(px(10.)).rounded(px(7.)).flex().items_center().gap(px(10.)).cursor_pointer().doux(format!("mode-{k}"), p.survol)
                 .child(icone(ico, p.texte, 18.)).child(div().flex_1().child(nom))
-                .when(ici, |d| d.child(icone("i/coche.svg", p.texte, 16.)))
+                .when(ici, |d| d.child(icone("i/coche.svg", p.texte, 18.)))
                 .on_click(cx.listener(move |this, _, window, cx| match k {
                     3 => { if !this.vs.ensemble { this.basculer_ensemble(window, cx); this.vs.volet = true; } }
                     // Un livre se feuillette ; les autres gardent le defilement choisi.

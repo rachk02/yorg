@@ -601,7 +601,7 @@ impl App {
                         let nom = nom_affiche(&d.chemin);
                         let lt = largeur_texte(dc, &nom, f_gras).min(droite - r.left - s(34));
                         texte(dc, &nom, rc(r.left + s(8), r.top, r.left + s(8) + lt + 1, r.bottom), f_gras, p.texte, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS);
-                        icone(dc, if d.ouvert { "chevron-b" } else { "chevron-d" }, r.left + s(10) + lt, r.top + s(8), s(14), p.pale);
+                        icone(dc, if d.ouvert { "chevron-b" } else { "chevron-d" }, r.left + s(8) + lt, r.top + s(6), s(18), p.doux);
                     }
                     _ => {
                         let f = self.biblio.chemin_ligne(&l).unwrap_or_default();
@@ -613,7 +613,7 @@ impl App {
                 if actif && retirable {
                     let x = rc(r.right - s(26), r.top + s(5), r.right - s(6), r.top + s(25));
                     if survol == Zone::Retirer(i) { arrondi(g, x, s(5) as f32, p.actif); }
-                    icone(dc, "croix", x.left + s(3), x.top + s(3), s(14), p.pale);
+                    icone(dc, "croix", x.left + s(1), x.top + s(1), s(18), p.doux);
                     self.zones.push((couper(x), Zone::Retirer(i)));
                 }
             }
@@ -663,7 +663,7 @@ impl App {
             if survol == *z {
                 if *z == Zone::Fermer { arrondi(g, r, s(7) as f32, 0xffe81123); c = 0xffffff; } else { arrondi(g, r, s(7) as f32, p.survol); }
             }
-            icone(dc, nom, r.left + (bw - s(16)) / 2, r.top + (bh - s(16)) / 2, s(16), c);
+            icone(dc, nom, r.left + (bw - s(18)) / 2, r.top + (bh - s(18)) / 2, s(18), c);
             self.zones.push((r, *z));
         }
 
@@ -679,7 +679,7 @@ impl App {
             let bw = s(190);
             let b = rc(cx - bw / 2, cy + s(50), cx + bw / 2, cy + s(84));
             arrondi(g, b, s(17) as f32, if survol == Zone::OuvrirCentre { 0xe0000000 | p.texte } else { argb(p.texte) });
-            icone(dc, "fichier-plus", b.left + s(18), b.top + s(9), s(16), p.contenu);
+            icone(dc, "fichier-plus", b.left + s(17), b.top + s(8), s(18), p.contenu);
             texte(dc, "Ajouter des fichiers", rc(b.left + s(42), b.top, b.right - s(10), b.bottom), f_gras, p.contenu, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
             self.zones.push((b, Zone::OuvrirCentre));
             texte(dc, "Ctrl+O des fichiers, Ctrl+Maj+O un dossier, F1 les raccourcis", rc(x0, cy + s(98), carte.right, cy + s(118)), f_petit, p.pale, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
@@ -835,7 +835,7 @@ impl App {
         unsafe { GdipResetClip(g); }
         let x = rc(pn.right - s(44), pn.top + s(10), pn.right - s(12), pn.top + s(42));
         arrondi(g, x, s(16) as f32, if survol == Zone::DetailFermer { 0x40000000 } else { 0x26000000 });
-        icone(dc, "croix", x.left + s(8), x.top + s(8), s(16), 0xffffff);
+        icone(dc, "croix", x.left + s(7), x.top + s(7), s(18), 0xffffff);
         self.zones.push((x, Zone::DetailFermer));
 
         let pad = s(18);

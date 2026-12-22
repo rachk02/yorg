@@ -780,22 +780,28 @@ impl Lecteur {
         };
         // Fenetre reduite : les images des pages sont liberees ; elles se redessinent
         // quand la fenetre revient. Verification legere toutes les 2 secondes.
-        this.reduction = Some(cx.spawn_in(window, async move |this, cx| loop {
-            cx.background_executor().timer(Duration::from_secs(2)).await;
-            let vivant = this.update_in(cx, |this, window, cx| {
-                let reduite = unsafe { IsIconic(hwnd_de(window)) } != 0;
-                if let Some(v) = this.vue.clone() {
-                    let suspendu = v.read(cx).est_suspendu();
-                    if reduite && !suspendu {
-                        v.update(cx, |v, cx| v.liberer_images(window, cx));
-                        liberer_memoire();
-                    } else if !reduite && suspendu {
-                        v.update(cx, |v, cx| v.reprendre(cx));
+        let hwnd = hwnd_de(window);
+        this.reduction = Some(cx.spawn_in(window, async move |this, cx| {
+            let mut avant = false;
+            loop {
+                cx.background_executor().timer(Duration::from_secs(2)).await;
+                let reduite = unsafe { IsIconic(hwnd) } != 0;
+                if reduite == avant { continue; }
+                avant = reduite;
+                let vivant = this.update_in(cx, |this, window, cx| {
+                    if let Some(v) = this.vue.clone() {
+                        let suspendu = v.read(cx).est_suspendu();
+                        if reduite && !suspendu {
+                            v.update(cx, |v, cx| v.liberer_images(window, cx));
+                            liberer_memoire();
+                        } else if !reduite && suspendu {
+                            v.update(cx, |v, cx| v.reprendre(cx));
+                        }
                     }
+                });
+                if vivant.is_err() {
+                    break;
                 }
-            });
-            if vivant.is_err() {
-                break;
             }
         }));
         this.appliquer_reglages(cx);
@@ -924,7 +930,7 @@ impl Lecteur {
                 .cursor_pointer().text_color(p.texte).doux(format!("menu-{id}"), p.survol)
                 .child(icone(ico, if actif { p.accent } else { p.texte }, 18.))
                 .child(nom)
-                .when(actif, |d| d.child(icone("i/coche.svg", p.texte, 16.)))
+                .when(actif, |d| d.child(icone("i/coche.svg", p.texte, 18.)))
                 .child(div().ml_auto().text_size(px(11.)).text_color(p.texte_pale).child(touche))
         };
         let trait_ = || div().flex_none().mx(px(14.)).my(px(5.)).h(px(1.)).bg(p.bordure);
@@ -1658,7 +1664,7 @@ impl Lecteur {
             .cursor_pointer()
             .doux(format!("biblio-{i}"), p.survol)
             .child(div().min_w_0().truncate().font_weight(FontWeight::SEMIBOLD).text_size(px(12.5)).text_color(p.texte).child(nom))
-            .child(icone("i/chevron-d.svg", p.texte_doux, 14.)
+            .child(icone("i/chevron-d.svg", p.texte_doux, 18.)
                 .with_transformation(gpui::Transformation::rotate(gpui::radians(t * std::f32::consts::FRAC_PI_2))))
             .child(div().flex_1())
             .child(
@@ -1787,7 +1793,7 @@ impl Lecteur {
             div().id(id).flex().items_center().justify_center().size(px(20.)).rounded(px(5.)).flex_none()
                 .when(!actif, |d| d.invisible().group_hover(groupe, |s| s.visible()))
                 .hover(move |s| s.bg(p.actif))
-                .child(icone("i/croix.svg", p.texte, 13.))
+                .child(icone("i/croix.svg", p.texte, 14.))
                 .tooltip(move |_, cx| cx.new(|_| Bulle(bulle.into(), p)).into())
         };
         let mut liste = div().id("onglets").flex().items_end().gap(px(3.)).h_full().min_w_0().flex_shrink(1.)
@@ -1984,7 +1990,7 @@ impl Lecteur {
             .child(
                 div().flex().items_center().gap(px(4.)).text_size(px(12.))
                     .text_color(if actif { p.texte } else { p.texte_doux })
-                    .when(actif, |d| d.font_weight(FontWeight::MEDIUM).child(icone("i/coche.svg", p.texte, 16.)))
+                    .when(actif, |d| d.font_weight(FontWeight::MEDIUM).child(icone("i/coche.svg", p.texte, 18.)))
                     .child(titre),
             )
             .on_click(cx.listener(move |this, _, _, cx| this.changer_reglage(|r| changer(r, i), cx)))
