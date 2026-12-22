@@ -26,17 +26,17 @@ Dossiers suivis dépliables et fichiers ajoutés dans la barre latérale. L'accu
 
 ### Onglets
 
-Chaque PDF s'ouvre dans son onglet ; un document déjà ouvert revient au premier plan. Les onglets se déplacent à la souris et se ferment avec leur croix, un clic du milieu ou Ctrl+W ; fermer le dernier ramène à l'accueil, et la croix de la fenêtre ferme Yorg. Seuls les deux derniers onglets quittés restent prêts en mémoire, sans leurs images : les autres se rouvrent à la page où vous les aviez laissés.
+Chaque PDF s'ouvre dans son onglet ; un document déjà ouvert revient au premier plan. Les onglets se déplacent à la souris et se ferment avec leur croix, un clic du milieu ou Ctrl+W ; le bouton maison montre l'accueil sans les fermer, et la croix de la fenêtre ferme Yorg. Seuls les deux derniers onglets quittés restent prêts en mémoire, sans leurs images : les autres se rouvrent à la page où vous les aviez laissés.
 
 ### Lire
 
 Défilement doux, sauts animés, recherche dans le document, zoom, mode lecture, plein écran. Le bouton Affichage propose une page, deux pages, un livre qui se feuillette ou toutes les pages d'un coup d'œil ; le choix, la rotation et la couleur des pages sont retenus pour chaque document. À gauche, un seul panneau réunit la bibliothèque, les miniatures, le plan et les notes. À droite, la tranche du livre montre les chapitres, les rubans et les commentaires, avec un aperçu de la page au survol. Les pages se règlent en couleur : normale, sépia, sombre ou chaude. Le grain, réglable dans « Couleur et grain », s'applique au cadre de la fenêtre et non aux pages.
 
-[![Lecture d'un document dans Yorg, avec un ruban, un passage surligné et un commentaire dans la marge](docs/captures/lecture.png)](docs/captures/lecture.png)
+[![Lecture d'un document dans Yorg, avec un ruban, un passage surligné et un commentaire](docs/captures/lecture.png)](docs/captures/lecture.png)
 
 ### Annoter
 
-Sélection de texte avec une barre d'actions : copier, copier avec la référence, surligner en 4 couleurs, rechercher, recherche web, traduire. Les commentaires s'écrivent dans la marge, en face du passage, ou se posent n'importe où dans la page. Un ruban en haut de la page la marque. Tout est gardé par document, à côté du PDF qui n'est pas modifié, et se copie en Markdown. Un bouton masque ou affiche les commentaires. Pour les partager, « Copie avec les notes » (Ctrl+Maj+S) écrit une copie du PDF que les autres lecteurs affichent avec ses surlignages et ses commentaires. Historique de navigation (Alt+Gauche, Alt+Droite).
+Sélection de texte avec une barre d'actions : copier, copier avec la référence, surligner en 4 couleurs, rechercher, recherche web, traduire. Les commentaires s'écrivent sur place, dans une bande sous le passage, ou se posent n'importe où dans la page ; ils reviennent au survol. Un ruban en haut de la page la marque. Tout est gardé par document, à côté du PDF qui n'est pas modifié, et se copie en Markdown. Un bouton les affiche tous à droite de la page. Pour les partager, « Copie avec les notes » (Ctrl+Maj+S) écrit une copie du PDF que les autres lecteurs affichent avec ses surlignages et ses commentaires. Historique de navigation (Alt+Gauche, Alt+Droite).
 
 ### Connaître le document
 

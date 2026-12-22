@@ -828,6 +828,8 @@ pub struct Highlight {
 /// Invoked with a [`Highlight`]'s `id` when the user clicks it. (`markup` feature.)
 #[cfg(feature = "markup")]
 pub type HighlightClickFn = Rc<dyn Fn(u64, &mut Window, &mut gpui::App)>;
+/// Ajout lecteur-pdf : la souris entre sur un surlignage (vrai) ou le quitte.
+pub type HighlightHoverFn = Rc<dyn Fn(u64, bool, &mut Window, &mut gpui::App)>;
 
 /// Invoked when the user finishes a drag-selection in "highlight mode": the page
 /// (0-based), the selected one-line quote, which occurrence of it on the page, and the
@@ -1051,6 +1053,7 @@ pub struct PdfView {
     /// Click handler for a highlight (markup).
     #[cfg(feature = "markup")]
     on_highlight: Option<HighlightClickFn>,
+    on_survol: Option<HighlightHoverFn>,
     /// "Area mode" (only meaningful while `selecting`): a drag marks a page
     /// region instead of selecting text (markup).
     #[cfg(feature = "markup")]
@@ -1223,6 +1226,7 @@ impl PdfView {
             page_text: std::collections::HashMap::new(),
             #[cfg(feature = "markup")]
             on_highlight: None,
+            on_survol: None,
             #[cfg(feature = "markup")]
             selecting: false,
             #[cfg(feature = "markup")]
@@ -1599,6 +1603,7 @@ impl PdfView {
     /// Set the handler invoked with a highlight's `id` when it's clicked (e.g. to jump
     /// to the source note). (`markup` feature.)
     #[cfg(feature = "markup")]
+    pub fn set_on_survol(&mut self, f: HighlightHoverFn) { self.on_survol = Some(f); }
     pub fn set_on_highlight(&mut self, handler: HighlightClickFn) {
         self.on_highlight = Some(handler);
     }
@@ -2387,6 +2392,31 @@ impl PdfView {
             _ => None,
         }
     }
+    /// Ajout lecteur-pdf : (gauche, haut, bas) d'un passage dans la vue, ou de `zone` (fractions
+    /// de la page) s'il n'a pas de texte. Rien si sa page n'est pas affichee.
+    #[cfg(feature = "markup")]
+    pub fn cadre_dans_vue(&self, page: usize, citation: &str, occurrence: usize, zone: NormRect) -> Option<(f32, f32, f32)> {
+        self.activer();
+        let rects = if citation.is_empty() { vec![zone] } else {
+            match self.page_text.get(&page)? { TextSlot::Ready(pt) => pt.locate(citation, occurrence), _ => return None }
+        };
+        let rects: Vec<NormRect> = rects.into_iter().map(|r| tourner_rect(r, self.rotation)).collect();
+        if rects.is_empty() { return None; }
+        let (pw, dim) = (self.page_width(), *self.dims.get(page)?);
+        let rangee = self.cadre_rangee(rangee_de(page))?;
+        let droite = deux_pages() && pages_de(rangee_de(page), self.dims.len()).1 == Some(page);
+        let x0 = f32::from(rangee.origin.x - self.scroll.bounds().origin.x + self.scroll.offset().x) + if droite { pw + ecart_pages() } else { 0.0 };
+        let y0 = f32::from(self.scroll.offset().y) + page_top_y(&self.dims, pw, page);
+        let h = display_height(dim, pw);
+        let min = |f: fn(&NormRect) -> f32| rects.iter().map(f).fold(f32::INFINITY, f32::min);
+        let bas = rects.iter().map(|r| r.y + r.h).fold(0.0, f32::max);
+        Some((x0 + min(|r| r.x) * pw, y0 + min(|r| r.y) * h, y0 + bas * h))
+    }
+    /// Ajout lecteur-pdf : largeur et hauteur de la vue.
+    pub fn taille_vue(&self) -> (f32, f32) {
+        let s = self.scroll.bounds().size;
+        (f32::from(s.width), f32::from(s.height))
+    }
     /// Hauteur a l'ecran, depuis le haut de la vue, du point (`x`, `y`) de la page.
     #[cfg(feature = "markup")]
     pub fn y_dans_vue(&self, page: usize, x: f32, y: f32) -> f32 {
@@ -3078,6 +3108,9 @@ impl Render for PdfView {
                             .map(|d| if h.region.is_some() { d.rounded_full() } else { d.rounded(px(1.0)) })
                             .bg(fill)
                             .cursor_pointer()
+                            .on_hover(cx.listener(move |this, dessus: &bool, window, cx| {
+                                if let Some(f) = this.on_survol.clone() { f(id, *dessus, window, cx); }
+                            }))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 if let Some(cb) = this.on_highlight.clone() {
                                     cb(id, window, cx);

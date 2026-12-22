@@ -19,7 +19,7 @@ mod section;
 mod vues;
 use section::Section;
 
-actions!(lecteur, [Ouvrir, BasculerBarre, Fermer, Quitter, PleinEcran, Aide, OuvrirReglages, BasculerSignet, ModeZen, AjouterDossier, BasculerInfos, OngletSuivant, OngletPrecedent, CopieAnnotee, BasculerNotes]);
+actions!(lecteur, [Ouvrir, BasculerBarre, Fermer, Quitter, PleinEcran, Aide, OuvrirReglages, BasculerSignet, ModeZen, AjouterDossier, BasculerInfos, OngletSuivant, OngletPrecedent, CopieAnnotee, BasculerNotes, Accueil]);
 
 const POLICE: &str = "Segoe UI";
 const MAX_RECENTS: usize = 12;
@@ -41,7 +41,7 @@ macro_rules! icones {
         }
     };
 }
-icones!("aff-deux", "aff-ensemble", "aff-livre", "aff-page", "ajouter", "apparence", "barre", "bas", "chevron-b", "chevron-d", "citation", "clavier", "coche", "commentaire", "copier", "croix", "dossier-plus", "dossier", "droite", "entiere", "fen-fermer", "fen-max", "fen-min", "fen-rest", "fichier-plus", "fichier", "gauche", "general", "haut", "info", "largeur", "lecture", "marge", "memoire", "menu", "moins", "palette", "plus", "recherche", "reglages", "retour", "rotation-d", "rotation-g", "ruban", "sommaire", "supprimer", "traduire", "web", "zen");
+icones!("accueil", "modifier", "aff-deux", "aff-ensemble", "aff-livre", "aff-page", "ajouter", "apparence", "barre", "bas", "chevron-b", "chevron-d", "citation", "clavier", "coche", "commentaire", "copier", "croix", "dossier-plus", "dossier", "droite", "entiere", "fen-fermer", "fen-max", "fen-min", "fen-rest", "fichier-plus", "fichier", "gauche", "general", "haut", "info", "largeur", "lecture", "marge", "memoire", "menu", "moins", "palette", "plus", "recherche", "reglages", "retour", "rotation-d", "rotation-g", "ruban", "sommaire", "supprimer", "traduire", "web", "zen");
 
 impl AssetSource for Icones {
     fn load(&self, chemin: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
@@ -811,7 +811,7 @@ impl Lecteur {
         if VEILLE_PID.load(Ordering::Relaxed) != 0 {
             let moi = cx.entity().downgrade();
             window.on_window_should_close(cx, move |window, cx| {
-                let _ = moi.update(cx, |this, _| this.ecrire_fenetre(window));
+                let _ = moi.update(cx, |this, _| this.ecrire_fenetre(window, 0));
                 cx.quit();
                 false
             });
@@ -908,12 +908,12 @@ impl Lecteur {
     }
 
     fn fermer_reglages(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.panneau_reglages = false;
-        // Ouvert depuis la coquille sans document : on lui rend la main.
-        if self.mode_reglages && self.coquille && self.vue.is_none() {
-            self.fermer(window, cx);
+        // Ouverts depuis l'accueil : on y retourne, que des documents attendent ou non.
+        if self.mode_reglages && self.coquille {
+            self.aller_accueil(window, cx);
             return;
         }
+        self.panneau_reglages = false;
         self.mode_reglages = false;
         self.refocaliser(window, cx);
         cx.notify();
@@ -1103,6 +1103,10 @@ impl Lecteur {
             let m2 = moi.clone();
             v.set_on_highlight(Rc::new(move |id: u64, window: &mut Window, cx: &mut App| {
                 let _ = m2.update(cx, |this, cx| this.ecrire_commentaire(id, window, cx));
+            }));
+            let m3 = moi.clone();
+            v.set_on_survol(Rc::new(move |id: u64, dessus: bool, _: &mut Window, cx: &mut App| {
+                let _ = m3.update(cx, |this, cx| this.survoler_note(dessus.then_some(id), cx));
             }));
             v
         })
@@ -1327,7 +1331,8 @@ impl Lecteur {
         .detach();
     }
 
-    fn ecrire_fenetre(&self, window: &Window) {
+    /// Place de la fenetre pour l'accueil, et nombre d'onglets qui attendent derriere lui.
+    fn ecrire_fenetre(&self, window: &Window, en_attente: usize) {
         let (b, max) = match window.window_bounds() {
             WindowBounds::Maximized(b) => (b, 1),
             WindowBounds::Fullscreen(b) => (b, 0),
@@ -1338,28 +1343,41 @@ impl Lecteur {
         let z = if max == 0 { zone_cliente(hwnd_de(window)) } else { None }
             .unwrap_or([f(b.origin.x), f(b.origin.y), f(b.size.width), f(b.size.height)]);
         if let Some(d) = fichier_recents().and_then(|r| r.parent().map(|p| p.join("fenetre.txt"))) {
-            let _ = fs::write(d, format!("{} {} {} {} {} {}", z[0], z[1], z[2], z[3], max, self.barre as u8));
+            let _ = fs::write(d, format!("{} {} {} {} {} {} {en_attente}", z[0], z[1], z[2], z[3], max, self.barre as u8));
         }
     }
 
     /// Ferme tous les onglets et rend la main a l'accueil.
-    fn fermer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    fn fermer(&mut self, window: &mut Window, cx: &mut Context<Self>) { self.rendre_la_main(false, window, cx); }
+    /// Montre l'accueil ; les documents restent ouverts et prets derriere lui.
+    fn aller_accueil(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.menu = false;
+        self.rendre_la_main(!self.onglets.liste().is_empty(), window, cx);
+    }
+    fn rendre_la_main(&mut self, garder: bool, window: &mut Window, cx: &mut Context<Self>) {
         let veille = VEILLE_PID.load(Ordering::Relaxed);
         // Mode veille : l'accueil reapparait d'abord, a la meme place, et le lecteur ne se
         // voile qu'ensuite. Dans l'autre ordre on voyait le bureau un instant (clignotement).
         if veille != 0 {
-            self.ecrire_fenetre(window);
+            self.ecrire_fenetre(window, if garder { self.onglets.liste().len() } else { 0 });
             unsafe { AllowSetForegroundWindow(u32::MAX); }
             PRINCIPALE_VISIBLE.store(false, Ordering::Relaxed);
             signaler_coquille(&format!("Local\\LecteurPDF-retour-{veille}"));
             self.fermeture += 1;
-            self.a_vider = true;
+            self.a_vider = !garder;
             let n = self.fermeture;
             cx.spawn_in(window, async move |this, cx| {
                 cx.background_executor().timer(Duration::from_millis(200)).await;
                 let _ = this.update_in(cx, |this, window, cx| {
                     if this.fermeture != n || PRINCIPALE_VISIBLE.load(Ordering::Relaxed) { return; }
                     voiler(fenetre_principale(), true);
+                    if garder {
+                        // Les images se redessinent au retour ; en attendant, la memoire est rendue.
+                        this.panneau_reglages = false;
+                        this.mode_reglages = false;
+                        if let Some(v) = this.vue.clone() { v.update(cx, |v, cx| v.liberer_images(window, cx)); }
+                        return;
+                    }
                     this.vider(window, cx);
                     this.panneau_reglages = false;
                     this.mode_reglages = false;
@@ -1374,7 +1392,7 @@ impl Lecteur {
         }
         // Lance par la coquille : on lui rend la main a la meme place, puis on quitte.
         if self.coquille {
-            self.ecrire_fenetre(window);
+            self.ecrire_fenetre(window, 0);
             unsafe { AllowSetForegroundWindow(u32::MAX); }
             std::process::exit(10);
         }
@@ -1930,6 +1948,8 @@ impl Lecteur {
                     this.refocaliser(window, cx);
                     cx.notify();
                 })))
+            .child(bouton_icone("accueil", "i/accueil.svg", false, "Accueil, sans fermer les onglets (Alt+Origine)", p)
+                .on_click(cx.listener(|this, _, window, cx| this.aller_accueil(window, cx))))
             .child(liste)
             .child(bouton_icone("onglet-plus", "i/ajouter.svg", false, "Ouvrir dans un nouvel onglet (Ctrl+O)", p)
                 .on_click(cx.listener(|this, _, window, cx| this.demander_fichier(window, cx))))
@@ -2613,6 +2633,7 @@ impl Render for Lecteur {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &BasculerSignet, _, cx| this.basculer_signet(cx)))
+            .on_action(cx.listener(|this, _: &Accueil, window, cx| this.aller_accueil(window, cx)))
             .on_action(cx.listener(|this, _: &BasculerNotes, _, cx| this.basculer_notes(cx)))
             .on_action(cx.listener(|this, _: &CopieAnnotee, window, cx| this.enregistrer_copie(window, cx)))
             .on_action(cx.listener(|this, _: &AjouterDossier, window, cx| this.demander_dossier(window, cx)))
@@ -2777,6 +2798,7 @@ fn main() {
             KeyBinding::new("ctrl-i", BasculerInfos, None),
             KeyBinding::new("ctrl-shift-s", CopieAnnotee, None),
             KeyBinding::new("ctrl-shift-m", BasculerNotes, None),
+            KeyBinding::new("alt-home", Accueil, None),
             KeyBinding::new("ctrl-shift-l", ModeZen, None),
         ]);
         let bornes = match args.bornes {

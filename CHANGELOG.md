@@ -29,8 +29,9 @@
 - Correction : la molette sautait d'un cran à l'autre au lieu de glisser, et Ctrl + molette ne zoomait pas.
 - Le plan s'ouvre à l'endroit de la lecture et la suit : la ligne en cours est une pastille claire, et les titres qui la contiennent restent bien lisibles.
 - Copie avec les notes (Ctrl+Maj+S) : surlignages, commentaires et rubans écrits dans une copie du PDF, visibles dans les autres lecteurs. L'original n'est jamais modifié.
-- Les commentaires ne coupent plus la page : elle rétrécit pour leur faire place, puis reprend sa taille. Un bouton (Ctrl+Maj+M) les masque ou les affiche.
+- Commentaires près du texte : ils s'écrivent et se relisent dans une bande sous le passage, au survol, avec un stylo pour les modifier. Un bouton (Ctrl+Maj+M) les affiche tous à droite ; la page rétrécit alors pour rester entière.
 - La croix de la fenêtre ferme Yorg. Fermer le dernier onglet ramène à l'accueil.
+- Bouton maison (Alt+Origine) : l'accueil s'affiche sans fermer les onglets, et « Retour à la lecture » les retrouve.
 - Transitions douces : panneaux, onglets, menus, dossiers, survols, mode lecture, zoom et passage d'un document à l'autre. Réglage « Animations » dans Apparence.
 - Le zoom garde sous les yeux l'endroit qu'on lisait, au lieu de revenir en haut de la page. Ctrl et la molette zooment autour du pointeur.
 - Les flèches et la barre d'espace défilent en douceur, comme la molette.

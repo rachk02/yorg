@@ -44,6 +44,9 @@ pub struct Vues {
     plan_clic: Option<(usize, usize)>,
     /// La page a-t-elle deja fait place a la marge, et le zoom (avant, apres) si elle a retreci.
     marge_ouverte: bool,
+    /// Surlignage sous la souris : son commentaire apparait dans une bande.
+    survole: Option<u64>,
+    survol_n: u32,
     zoom_marge: Option<(f32, f32)>,
     defil_ensemble: UniformListScrollHandle,
     apercu: Option<(usize, f32)>,
@@ -60,7 +63,7 @@ impl Default for Vues {
     fn default() -> Self {
         Self {
             cote: BIBLIO, mise: 0, papier: 0, volet: false, ensemble: false, mini: Miniatures::default(),
-            defil_pages: UniformListScrollHandle::new(), defil_plan: UniformListScrollHandle::new(), plan_vu: Cell::new(None), plan_clic: None, marge_ouverte: false, zoom_marge: None, defil_ensemble: UniformListScrollHandle::new(),
+            defil_pages: UniformListScrollHandle::new(), defil_plan: UniformListScrollHandle::new(), plan_vu: Cell::new(None), plan_clic: None, marge_ouverte: false, survole: None, survol_n: 0, zoom_marge: None, defil_ensemble: UniformListScrollHandle::new(),
             apercu: None, bornes_tranche: Rc::default(), actif: None, champs: HashMap::new(), hauteurs: Rc::default(),
             pose: false, titres: HashMap::new(),
         }
@@ -85,6 +88,7 @@ impl Lecteur {
         self.vs.plan_vu.set(None);
         self.vs.plan_clic = None;
         self.vs.marge_ouverte = false;
+        self.vs.survole = None;
         self.vs.zoom_marge = None;
     }
 
@@ -621,6 +625,7 @@ impl Lecteur {
     }
     pub fn supprimer_surlignage(&mut self, id: u64, cx: &mut Context<Self>) {
         self.surlignages.retain(|s| s.id != id);
+        self.vs.survole = None;
         if self.vs.actif == Some(id) { self.vs.actif = None; }
         self.vs.hauteurs.borrow_mut().remove(&id);
         self.garder_surlignages();
@@ -663,6 +668,83 @@ impl Lecteur {
         let notes = self.surlignages.iter().any(|s| !s.note.is_empty() || self.vs.actif == Some(s.id));
         anime("marge", oui(self.reglages.notes && assez && notes && self.vue.is_some()), 240)
     }
+    /// La souris arrive sur un passage (ou sur sa bande) ou s'en va. Un petit delai evite que la
+    /// bande clignote au passage, et laisse le temps d'aller cliquer dessus.
+    pub fn survoler_note(&mut self, id: Option<u64>, cx: &mut Context<Self>) {
+        self.vs.survol_n += 1;
+        let n = self.vs.survol_n;
+        if id.is_some() && id == self.vs.survole { return; }
+        let delai = if id.is_some() { 130 } else { 300 };
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(std::time::Duration::from_millis(delai)).await;
+            let _ = this.update(cx, |this, cx| if this.vs.survol_n == n && this.vs.survole != id { this.vs.survole = id; cx.notify(); });
+        }).detach();
+    }
+    /// Un commentaire, dans une bande sous son passage : lu au survol, ecrit sur place.
+    fn bande_note(&mut self, p: Pal, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let v = self.vue.clone()?;
+        let id = self.vs.actif.or(self.vs.survole)?;
+        let s = self.surlignages.iter().find(|s| s.id == id)?.clone();
+        let ecrire = self.vs.actif == Some(id);
+        if !ecrire && s.note.trim().is_empty() { return None; }
+        let ((x, haut, bas), (lv, hv)) = {
+            let v = v.read(cx);
+            let (w, h) = v.taille_page(s.page);
+            let (l, k) = (0.024, w / h.max(1.));
+            let zone = gpui_pdf::NormRect { x: s.x - l / 2., y: s.y - l * k / 2., w: l, h: l * k };
+            (v.cadre_dans_vue(s.page, &s.citation, s.occurrence, zone)?, v.taille_vue())
+        };
+        if !ecrire && (bas < 0. || haut > hv) { return None; }
+        let l = 380_f32.min(lv - 16.);
+        let cle = id | 1 << 62;
+        let hb = self.vs.hauteurs.borrow().get(&cle).copied().unwrap_or(if ecrire { 84. } else { 44. });
+        // Sous le passage ; au-dessus quand la place manque en bas.
+        let y = if bas + 8. + hb <= hv - 8. { bas + 8. } else { haut - 8. - hb }.clamp(8., (hv - hb - 8.).max(8.));
+        let t = apparait(&format!("bande-{id}"), 130);
+        let hauteurs = self.vs.hauteurs.clone();
+        let petit = |nom: &'static str, ico: &'static str, bulle: &'static str| div().id(nom).size(px(26.)).flex_none().rounded(px(7.)).flex().items_center().justify_center().cursor_pointer()
+            .hover(move |s| s.bg(p.survol)).child(icone(ico, p.texte, 18.)).tooltip(move |_, cx| cx.new(|_| Bulle(bulle.into(), p)).into());
+        let oter = petit("bande-oter", "i/supprimer.svg", if s.citation.is_empty() { "Supprimer" } else { "Supprimer le surlignage et son commentaire" })
+            .on_click(cx.listener(move |this, _, window, cx| { this.supprimer_surlignage(id, cx); this.refocaliser(window, cx); }));
+        let corps = if ecrire {
+            let champ = self.champ_de(id, p, window, cx);
+            let mut pied = div().flex().items_center().gap(px(7.)).pt(px(8.));
+            for (k, (nom, coul)) in PdfView::COULEURS_SURLIGNAGE.iter().enumerate() {
+                pied = pied.child(div().id(("bande-couleur", k)).size(px(16.)).rounded_full().border_2()
+                    .border_color(if s.couleur == *nom { p.texte } else { ha(0) }).bg(h(*coul)).cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        if let Some(s) = this.surlignages.iter_mut().find(|s| s.id == id) { s.couleur = nom.to_string(); }
+                        this.garder_surlignages();
+                        this.pousser_surlignages(cx);
+                        cx.notify();
+                    })));
+            }
+            div().flex().flex_col().px(px(12.)).pt(px(9.)).pb(px(7.)).child(div().line_height(px(19.)).child(champ))
+                .child(pied.child(div().flex_1()).child(oter)
+                    .child(div().id("bande-garder").flex_none().h(px(26.)).px(px(11.)).flex().items_center().rounded(px(7.)).cursor_pointer()
+                        .bg(p.texte).text_color(p.contenu).text_size(px(12.)).font_weight(FontWeight::MEDIUM).child("Enregistrer")
+                        .tooltip(move |_, cx| cx.new(|_| Bulle("Ctrl+Entrée".into(), p)).into())
+                        .on_click(cx.listener(move |this, _, window, cx| { this.refocaliser(window, cx); this.finir_commentaire(id, cx); }))))
+        } else {
+            div().flex().items_start().gap(px(8.)).pl(px(12.)).pr(px(7.)).py(px(7.))
+                .child(div().h(px(26.)).flex().flex_none().items_center().child(pastille(couleur_surlignage(&s.couleur), 9.)))
+                .child(div().id("bande-texte").flex_1().min_w_0().max_h(px(190.)).overflow_y_scroll().py(px(3.5)).line_height(px(19.)).child(s.note.clone()))
+                .child(petit("bande-modifier", "i/modifier.svg", "Modifier").on_click(cx.listener(move |this, _, window, cx| this.ecrire_commentaire(id, window, cx))))
+                .child(oter)
+        };
+        Some(div().id("bande").absolute().left(px(x.clamp(8., (lv - l - 8.).max(8.)))).top(px(y + 5. * (1. - t))).w(px(l)).opacity(t).occlude()
+            .rounded(px(11.)).bg(p.contenu).border_1().border_color(p.bordure).shadow_lg()
+            .on_hover(cx.listener(move |this, dessus: &bool, _, cx| this.survoler_note(dessus.then_some(id), cx)))
+            .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(corps)
+            .child(gpui::canvas(move |b, _, cx| {
+                let n = f32::from(b.size.height);
+                if hauteurs.borrow_mut().insert(cle, n).is_none_or(|v| (v - n).abs() > 0.5) {
+                    if let Some(v) = VUE_RACINE.get() { cx.defer(move |cx| cx.notify(v)); }
+                }
+            }, |_, _, _, _| {}).absolute().top_0().left_0().size_full())
+            .into_any_element())
+    }
     pub fn a_des_commentaires(&self) -> bool { self.surlignages.iter().any(|s| !s.note.is_empty()) }
     pub fn basculer_notes(&mut self, cx: &mut Context<Self>) {
         self.reglages.notes = !self.reglages.notes;
@@ -700,12 +782,11 @@ impl Lecteur {
             }
         }
         if change { self.garder_surlignages(); }
-        // Fenetre etroite : seule la carte ouverte s'affiche, par-dessus la page.
-        let seule = t <= 0.;
+        // Commentaires masques a droite (ou fenetre etroite) : la bande, pres du passage.
+        if t <= 0. { return self.bande_note(p, window, cx); }
         let mut cartes: Vec<(f32, Surlignage)> = self.surlignages.iter()
-            .filter(|s| if seule { self.vs.actif == Some(s.id) } else { !s.note.is_empty() || self.vs.actif == Some(s.id) })
+            .filter(|s| !s.note.is_empty() || self.vs.actif == Some(s.id))
             .map(|s| (v.read(cx).y_dans_vue(s.page, s.x, s.y.max(0.)) - 8., s.clone())).collect();
-        if cartes.is_empty() && seule { return None; }
         cartes.sort_by(|a, b| a.0.total_cmp(&b.0));
         let vue_h = f32::from(window.viewport_size().height);
         let mut bas = f32::MIN;
@@ -715,13 +796,9 @@ impl Lecteur {
             let y = y.max(bas);
             bas = y + haut + 8.;
             if bas < -20. || y > vue_h { continue; }
-            col = col.child(self.carte_note(&s, if seule { y.clamp(8., (vue_h - haut - 120.).max(8.)) } else { y }, p, window, cx));
+            col = col.child(self.carte_note(&s, y, p, window, cx));
         }
-        Some(if seule {
-            div().absolute().top_0().bottom_0().right(px(L_TRANCHE)).w(px(L_MARGE)).child(col).into_any_element()
-        } else {
-            div().h_full().flex_none().w(px(L_MARGE * t)).overflow_hidden().opacity(t).child(col).into_any_element()
-        })
+        Some(div().h_full().flex_none().w(px(L_MARGE * t)).overflow_hidden().opacity(t).child(col).into_any_element())
     }
     fn carte_note(&mut self, s: &Surlignage, y: f32, p: Pal, window: &mut Window, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
         let id = s.id;
@@ -781,7 +858,7 @@ impl Lecteur {
         let place = largeur - l_recherche * recherche;
         let chapitre = etat.as_ref().filter(|e| e.charge && !self.vs.ensemble && place > 460.).and_then(|e| self.chapitre(e.pages.1, cx));
         // Titre du chapitre, sous le nom de l'onglet. Toute la place sert a deplacer la fenetre.
-        let gauche = div().flex_1().flex_basis(px(0.)).min_w_0().h_full().flex().items_center().pl(px(34.)).pr(px(10.)).overflow_hidden()
+        let gauche = div().flex_1().flex_basis(px(0.)).min_w_0().h_full().flex().items_center().pl(px(66.)).pr(px(10.)).overflow_hidden()
             .window_control_area(WindowControlArea::Drag)
             .when_some(chapitre, |d, titre| d.child(div().min_w_0().truncate().text_color(p.texte_doux).child(titre)));
         let mut milieu = div().flex().flex_none().items_center().gap(px(2.));
@@ -817,7 +894,7 @@ impl Lecteur {
             droite = droite
                 .child(bouton_icone("commenter", "i/commentaire.svg", self.vs.pose, "Commenter : cliquez ensuite dans la page", p)
                     .on_click(cx.listener(|this, _, _, cx| { let o = !this.vs.pose; this.armer_pose(o, cx); })))
-                .when(self.a_des_commentaires(), |d| d.child(bouton_icone("marge", "i/marge.svg", false, if self.reglages.notes { "Masquer les commentaires (Ctrl+Maj+M)" } else { "Afficher les commentaires (Ctrl+Maj+M)" }, p)
+                .when(self.a_des_commentaires(), |d| d.child(bouton_icone("marge", "i/marge.svg", self.reglages.notes, if self.reglages.notes { "Masquer les commentaires à droite (Ctrl+Maj+M)" } else { "Afficher tous les commentaires à droite (Ctrl+Maj+M)" }, p)
                     .on_click(cx.listener(|this, _, _, cx| this.basculer_notes(cx)))))
                 .child(bouton_icone("recherche", "i/recherche.svg", e.recherche, "Rechercher (Ctrl+F)", p).on_click(sur_vue(|v, cx| v.toggle_search(cx), cx)))
                 .child(div().id("affichage").size(px(28.)).rounded(px(7.)).flex().flex_none().items_center().justify_center().cursor_pointer()

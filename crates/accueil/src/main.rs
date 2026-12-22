@@ -290,6 +290,8 @@ fn nom_doc(p: &Path) -> String { nom_lisible(p) }
 // ---------- Etat ----------
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Zone {
+    /// Retour aux documents ouverts dans le lecteur.
+    Reprendre,
     Rien, Reglages, Bascule, AjouterFichiers, AjouterDossier,
     Ligne(usize), Retirer(usize), Tuile(usize), DetailOuvrir, DetailFermer, DetailExplorer, DetailPanneau,
     OuvrirCentre, Nuage, Min, Max, Fermer, AideFond, AidePanneau,
@@ -330,6 +332,8 @@ struct App {
     presse: Zone,
     zones: Vec<(RECT, Zone)>,
     visualiseur: bool,
+    /// Documents restes ouverts dans le lecteur pendant qu'on est a l'accueil.
+    ouverts: i32,
     reglages: Reglages,
     grain: Option<((u8, usize, bool), HDC)>,
 }
@@ -699,6 +703,17 @@ impl App {
         self.zones.push((b, Zone::Bascule));
         texte(dc, "Yorg", rc(b.right + s(8), y0, carte.right - s(140), y0 + haut), f_gras, p.texte, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
         arrondi(g, rc(x0, y0 + haut, carte.right - 1, y0 + haut + 1), 0.0, p.bordure);
+
+        // Des documents attendent dans le lecteur : on y retourne d'un clic.
+        if self.ouverts > 0 {
+            let mot = "Retour à la lecture";
+            let l = largeur_texte(dc, mot, f_gras) + s(28);
+            let x = carte.right - 1 - s(6) - 3 * s(40) - 2 * s(2) - s(14);
+            let r = rc(x - l, y0 + (haut - s(28)) / 2, x, y0 + (haut + s(28)) / 2);
+            arrondi(g, r, s(14) as f32, if survol == Zone::Reprendre { 0xe0000000 | p.texte } else { argb(p.texte) });
+            texte(dc, mot, r, f_gras, p.contenu, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            self.zones.push((r, Zone::Reprendre));
+        }
 
         let maxi = unsafe { IsZoomed(self.hwnd) } != 0;
         let boutons = [(Zone::Min, "fen-min"), (Zone::Max, if maxi { "fen-rest" } else { "fen-max" }), (Zone::Fermer, "fen-fermer")];
@@ -1306,6 +1321,22 @@ fn envoyer_mode(mode: String, b: (i32, i32, i32, i32), maxi: bool) -> bool {
         SetEvent(v.ouvrir) != 0
     }
 }
+/// Place de la fenetre (hors agrandissement, en pixels logiques), et si elle est agrandie.
+fn place_fenetre() -> ((i32, i32, i32, i32), bool) {
+    let a = app();
+    let mut pl: WINDOWPLACEMENT = unsafe { std::mem::zeroed() };
+    pl.length = std::mem::size_of::<WINDOWPLACEMENT>() as u32;
+    unsafe { GetWindowPlacement(a.hwnd, &mut pl); }
+    let r = pl.rcNormalPosition;
+    let l = |v: i32| v * 96 / a.dpi;
+    ((l(r.left), l(r.top), l(r.right - r.left), l(r.bottom - r.top)), unsafe { IsZoomed(a.hwnd) } != 0)
+}
+/// Le lecteur reprend la main, avec ses onglets tels qu'on les a laisses.
+fn reprendre_lecture() {
+    let a = app();
+    let (b, maxi) = place_fenetre();
+    if !a.visualiseur && envoyer_mode("reprendre\n".to_string(), b, maxi) { a.visualiseur = true; }
+}
 fn lancer(chemin: PathBuf) {
     if en_ligne(&chemin) { telecharger(Some(chemin)); } else { lancer_avec(Some(chemin)); }
 }
@@ -1325,15 +1356,9 @@ fn lancer_avec(chemin: Option<PathBuf>) {
     let mut exe = dir.join("visualiseur.exe");
     if !exe.is_file() { exe = dir.join("lecteur-pdf.exe"); }
 
-    let mut pl: WINDOWPLACEMENT = unsafe { std::mem::zeroed() };
-    pl.length = std::mem::size_of::<WINDOWPLACEMENT>() as u32;
-    unsafe { GetWindowPlacement(a.hwnd, &mut pl); }
-    let r = pl.rcNormalPosition;
-    let l = |v: i32| v * 96 / a.dpi;
-    let maxi = unsafe { IsZoomed(a.hwnd) } != 0;
-
+    let (b, maxi) = place_fenetre();
     // Visualiseur deja pret en arriere-plan : il suffit de lui envoyer le document.
-    if envoyer_veille(&chemin, (l(r.left), l(r.top), l(r.right - r.left), l(r.bottom - r.top)), maxi) {
+    if envoyer_veille(&chemin, b, maxi) {
         a.visualiseur = true;
         return;
     }
@@ -1342,7 +1367,7 @@ fn lancer_avec(chemin: Option<PathBuf>) {
     let evt = unsafe { CreateEventW(nul(), 1, 0, w(&nom_evt).as_ptr()) };
     let mut cmd = w(&format!(
         "\"{}\" --coquille {} --bornes {} {} {} {}{} --barre {} {}",
-        exe.display(), nom_evt, l(r.left), l(r.top), l(r.right - r.left), l(r.bottom - r.top),
+        exe.display(), nom_evt, b.0, b.1, b.2, b.3,
         if maxi { " --max" } else { "" }, a.barre as u8,
         match &chemin { Some(c) => format!("\"{}\"", c.display()), None => "--reglages".to_string() }
     ));
@@ -1382,6 +1407,7 @@ fn retour_accueil() {
     let txt = fs::read_to_string(dossier_donnees().join("fenetre.txt")).unwrap_or_default();
     let v: Vec<i32> = txt.split_whitespace().filter_map(|t| t.parse().ok()).collect();
     unsafe {
+        a.ouverts = v.get(6).copied().unwrap_or(0);
         if v.len() >= 6 {
             a.barre = v[5] != 0;
             let p = |x: i32| x * a.dpi / 96;
@@ -1406,6 +1432,7 @@ fn agir(z: Zone) {
     let a = app();
     match z {
         Zone::Bascule => { a.barre = !a.barre; redessiner(); }
+        Zone::Reprendre => reprendre_lecture(),
         Zone::AjouterFichiers | Zone::OuvrirCentre => demander_fichier(),
         Zone::AjouterDossier => demander_dossier(),
         Zone::Ligne(i) => match a.lignes.get(i).cloned() {
@@ -1669,6 +1696,8 @@ unsafe extern "system" fn proc_fenetre(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                 a.visualiseur = false;
                 if wp as u32 == CODE_RETOUR { retour_accueil(); } else { DestroyWindow(hwnd); }
             } else {
+                a.ouverts = 0;
+                redessiner();
                 demarrer_veille();
             }
             0
@@ -1747,7 +1776,7 @@ fn main() {
             hwnd: nul(), dpi, sombre: false, barre: true, aide: false, biblio: Bibliotheque::default(),
             lignes: Vec::new(), tuiles: Vec::new(), choisi: None, positions: HashMap::new(), ouvertures: HashMap::new(),
             vignettes: HashMap::new(), livres: HashMap::new(), nuage: Nuage::Repos, service: "", a_ouvrir: None, defil_barre: 0, defil_grille: 0, zone_barre: rc(0, 0, 0, 0), essais_couv: 0, reste_couv: usize::MAX,
-            survol: Zone::Rien, presse: Zone::Rien, zones: Vec::new(), visualiseur: false,
+            survol: Zone::Rien, presse: Zone::Rien, zones: Vec::new(), visualiseur: false, ouverts: 0,
             reglages: lire_reglages(), grain: None,
         });
         etat.recharger();

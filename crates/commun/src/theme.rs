@@ -43,7 +43,7 @@ pub struct Reglages {
     pub ajout_auto: bool,
     /// Transitions de l'interface et du zoom.
     pub animations: bool,
-    /// Commentaires affiches dans la marge.
+    /// Commentaires affiches a droite ; sinon chacun apparait pres de son passage.
     pub notes: bool,
 }
 
@@ -52,7 +52,7 @@ impl Default for Reglages {
         Self {
             teinte: 0.0, saturation: 0.0, intensite: 1.0, degrade: false, teinte2: 212.0, direction: 135.0,
             grain: 0.0, type_grain: 0, apparence: 0, marge: 2, zoom_ouverture: 0, plafond: 1, reprendre: false,
-            couleur_pages: 0, mise_en_page: 0, ajout_auto: true, animations: true, notes: true,
+            couleur_pages: 0, mise_en_page: 0, ajout_auto: true, animations: true, notes: false,
         }
     }
 }
@@ -86,7 +86,7 @@ impl Reglages {
                 "mise_en_page" => r.mise_en_page = u(v, MISES_EN_PAGE.len(), 0),
                 "ajout_auto" => r.ajout_auto = v != "0",
                 "animations" => r.animations = v != "0",
-                "notes" => r.notes = v != "0",
+                "commentaires" => r.notes = v == "1",
                 _ => {}
             }
         }
@@ -95,7 +95,7 @@ impl Reglages {
 
     pub fn ecrire(&self) -> String {
         format!(
-            "teinte={:.1}\nsaturation={:.3}\nintensite={:.3}\ndegrade={}\nteinte2={:.1}\ndirection={:.0}\ngrain={:.3}\ntype_grain={}\napparence={}\nmarge={}\nzoom_ouverture={}\nplafond={}\nreprendre={}\ncouleur_pages={}\nmise_en_page={}\najout_auto={}\nanimations={}\nnotes={}\n",
+            "teinte={:.1}\nsaturation={:.3}\nintensite={:.3}\ndegrade={}\nteinte2={:.1}\ndirection={:.0}\ngrain={:.3}\ntype_grain={}\napparence={}\nmarge={}\nzoom_ouverture={}\nplafond={}\nreprendre={}\ncouleur_pages={}\nmise_en_page={}\najout_auto={}\nanimations={}\ncommentaires={}\n",
             self.teinte, self.saturation, self.intensite, self.degrade as u8, self.teinte2, self.direction,
             self.grain, self.type_grain, ["auto", "clair", "sombre"][self.apparence], self.marge,
             self.zoom_ouverture, self.plafond, self.reprendre as u8, self.couleur_pages, self.mise_en_page,
