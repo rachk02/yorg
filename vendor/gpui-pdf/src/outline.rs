@@ -3,14 +3,14 @@
 //! Walks the document's `/Outlines` tree through hayro-syntax's low-level object
 //! API and flattens it to `(title, nesting depth, target page index)`. Pure Rust,
 //! no extra deps. Destinations given as an explicit `[pageRef /XYZ …]` array (and
-//! `/A` GoTo actions wrapping one) resolve to a page index; named destinations are
-//! left unresolved for now (the title still shows). Malformed trees are bounded by
+//! `/A` GoTo actions wrapping one) resolve to a page index, and so do named ones
+//! (ajout lecteur-pdf : arbre `/Names /Dests` et ancien dictionnaire `/Dests`). Malformed trees are bounded by
 //! a visited-set + item/-depth caps so a cyclic or huge outline can't hang us.
 
 use std::collections::{HashMap, HashSet};
 
 use hayro::hayro_syntax::Pdf;
-use hayro::hayro_syntax::object::{Array, Dict, MaybeRef, Name, ObjRef, Rect, String as PdfString};
+use hayro::hayro_syntax::object::{Array, Dict, MaybeRef, Name, ObjRef, Object, Rect, String as PdfString};
 use hayro::hayro_syntax::page::Rotation;
 
 /// One entry in a PDF's outline, flattened depth-first.
@@ -27,6 +27,7 @@ pub struct OutlineItem {
 /// Hard caps so a malformed/hostile outline can't hang or OOM us.
 const MAX_ITEMS: usize = 10_000;
 const MAX_DEPTH: usize = 32;
+const MAX_NOMS: usize = 200_000;
 
 /// Extract the document outline (bookmarks), flattened depth-first. Returns an
 /// empty vec when the PDF has no `/Outlines`.
@@ -42,10 +43,10 @@ pub fn outline(doc: &Pdf) -> Vec<OutlineItem> {
         return Vec::new();
     };
 
-    let page_index = build_page_index(doc);
+    let cibles = Cibles::lire(doc);
     let mut out = Vec::new();
     let mut visited = HashSet::new();
-    walk_items(doc, first, 0, &page_index, &mut visited, &mut out);
+    walk_items(doc, first, 0, &cibles, &mut visited, &mut out);
     out
 }
 
@@ -54,7 +55,7 @@ fn walk_items(
     doc: &Pdf,
     start: ObjRef,
     level: usize,
-    page_index: &HashMap<ObjRef, usize>,
+    cibles: &Cibles,
     visited: &mut HashSet<ObjRef>,
     out: &mut Vec<OutlineItem>,
 ) {
@@ -74,11 +75,11 @@ fn walk_items(
             out.push(OutlineItem {
                 title: decode_pdf_string(title.as_bytes()),
                 level,
-                page: resolve_dest_page(&item, page_index),
+                page: resolve_dest_page(&item, cibles),
             });
         }
         if let Some(child) = item.get_ref("First") {
-            walk_items(doc, child, level + 1, page_index, visited, out);
+            walk_items(doc, child, level + 1, cibles, visited, out);
         }
         cur = item.get_ref("Next");
     }
@@ -86,19 +87,72 @@ fn walk_items(
 
 /// Resolve an outline item's destination to a page index. Handles `/Dest` and
 /// `/A` (GoTo action) `/D` when they're an explicit `[pageRef …]` array.
-fn resolve_dest_page(item: &Dict, page_index: &HashMap<ObjRef, usize>) -> Option<usize> {
-    let dest = item
-        .get::<Array>("Dest")
-        .or_else(|| item.get::<Dict>("A").and_then(|a| a.get::<Array>("D")))?;
-    dest_array_page(&dest, page_index)
+fn resolve_dest_page(item: &Dict, cibles: &Cibles) -> Option<usize> {
+    match item.get::<Object>("Dest") {
+        Some(d) => cibles.page(&d),
+        None => cibles.page(&item.get::<Dict>("A")?.get::<Object>("D")?),
+    }
+}
+
+/// Ajout lecteur-pdf : pages du document, par reference et par nom de destination.
+struct Cibles {
+    pages: HashMap<ObjRef, usize>,
+    noms: HashMap<Vec<u8>, usize>,
+}
+impl Cibles {
+    fn lire(doc: &Pdf) -> Self {
+        let mut c = Self { pages: build_page_index(doc), noms: HashMap::new() };
+        let xref = doc.xref();
+        let Some(catalogue) = xref.get::<Dict>(xref.root_id()) else { return c };
+        // PDF 1.1 : un simple dictionnaire. Depuis : un arbre de noms.
+        if let Some(d) = catalogue.get::<Dict>("Dests") {
+            for nom in d.keys().take(MAX_NOMS) {
+                if let Some(p) = d.get::<Object>(nom.as_ref()).and_then(|v| c.page(&v)) {
+                    c.noms.insert(nom.to_vec(), p);
+                }
+            }
+        }
+        if let Some(racine) = catalogue.get::<Dict>("Names").and_then(|n| n.get::<Dict>("Dests")) {
+            c.lire_noms(&racine, 0);
+        }
+        c
+    }
+
+    fn lire_noms(&mut self, noeud: &Dict, profondeur: usize) {
+        if profondeur > MAX_DEPTH || self.noms.len() >= MAX_NOMS { return; }
+        if let Some(l) = noeud.get::<Array>("Names") {
+            let mut it = l.iter::<Object>();
+            while let (Some(nom), Some(dest)) = (it.next(), it.next()) {
+                if self.noms.len() >= MAX_NOMS { return; }
+                if let (Object::String(nom), Some(p)) = (nom, self.page(&dest)) {
+                    self.noms.insert(nom.as_bytes().to_vec(), p);
+                }
+            }
+        }
+        if let Some(l) = noeud.get::<Array>("Kids") {
+            for enfant in l.iter::<Dict>() { self.lire_noms(&enfant, profondeur + 1); }
+        }
+    }
+
+    /// Page visee par une destination : tableau, dictionnaire `/D`, ou nom.
+    fn page(&self, dest: &Object) -> Option<usize> {
+        match dest {
+            Object::Array(a) => dest_array_page(a, self),
+            Object::Dict(d) => dest_array_page(&d.get::<Array>("D")?, self),
+            Object::String(s) => self.noms.get(s.as_bytes()).copied(),
+            Object::Name(n) => self.noms.get(n.as_ref() as &[u8]).copied(),
+            _ => None,
+        }
+    }
 }
 
 /// The page index an explicit destination array (`[pageRef /XYZ …]`) points to —
 /// its first element is an indirect reference to the page object.
-fn dest_array_page(dest: &Array, page_index: &HashMap<ObjRef, usize>) -> Option<usize> {
+fn dest_array_page(dest: &Array, cibles: &Cibles) -> Option<usize> {
     match dest.raw_iter().next()? {
-        MaybeRef::Ref(page_ref) => page_index.get(&page_ref).copied(),
-        MaybeRef::NotRef(_) => None,
+        MaybeRef::Ref(page_ref) => cibles.pages.get(&page_ref).copied(),
+        // Certains outils ecrivent le numero de la page a la place de sa reference.
+        MaybeRef::NotRef(o) => o.into_i32().and_then(|n| usize::try_from(n).ok()).filter(|n| *n < cibles.pages.len()),
     }
 }
 
@@ -126,7 +180,7 @@ pub struct PdfLink {
 /// pages with none get an empty vec. Rotated pages are skipped for now (their
 /// annotation rectangles would need rotating to line up with the render).
 pub fn page_links(doc: &Pdf) -> Vec<Vec<PdfLink>> {
-    let page_index = build_page_index(doc);
+    let cibles = Cibles::lire(doc);
     let mut out = Vec::with_capacity(doc.pages().len());
     for page in doc.pages().iter() {
         let mut links = Vec::new();
@@ -145,7 +199,7 @@ pub fn page_links(doc: &Pdf) -> Vec<Vec<PdfLink>> {
                     continue;
                 }
                 let (Some(target), Some(r)) =
-                    (link_target(&annot, &page_index), annot.get::<Rect>("Rect"))
+                    (link_target(&annot, &cibles), annot.get::<Rect>("Rect"))
                 else {
                     continue;
                 };
@@ -191,9 +245,9 @@ fn is_safe_external_uri(uri: &str) -> bool {
 
 /// Resolve a `/Link` annotation's target: `/Dest`, or an `/A` action (`/URI` for
 /// external links, `/GoTo` for internal jumps).
-fn link_target(annot: &Dict, page_index: &HashMap<ObjRef, usize>) -> Option<LinkTarget> {
-    if let Some(dest) = annot.get::<Array>("Dest") {
-        return dest_array_page(&dest, page_index).map(LinkTarget::Page);
+fn link_target(annot: &Dict, cibles: &Cibles) -> Option<LinkTarget> {
+    if let Some(dest) = annot.get::<Object>("Dest") {
+        return cibles.page(&dest).map(LinkTarget::Page);
     }
     let action = annot.get::<Dict>("A")?;
     match action.get::<Name>("S").as_ref().map(|n| n.as_str()) {
@@ -208,7 +262,7 @@ fn link_target(annot: &Dict, page_index: &HashMap<ObjRef, usize>) -> Option<Link
             Some(LinkTarget::Uri(uri))
         }
         Some("GoTo") => {
-            dest_array_page(&action.get::<Array>("D")?, page_index).map(LinkTarget::Page)
+            cibles.page(&action.get::<Object>("D")?).map(LinkTarget::Page)
         }
         _ => None,
     }

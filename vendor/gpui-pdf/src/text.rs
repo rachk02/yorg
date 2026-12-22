@@ -313,6 +313,10 @@ impl PageText {
                     && run.text.starts_with(|c: char| c.is_ascii_digit())
                     && avant.is_some_and(|c| c.is_ascii_digit());
                 let seuil = seuils.get(line_of[pi]).copied().unwrap_or(line_h * 0.6);
+                // Les chiffres occupent tous la meme place : le 1, plus etroit, laisse un vide qui
+                // n'est pas une espace (« 2016 » se lisait « 20 1 6 »).
+                let chiffres = p.text.ends_with(|c: char| c.is_ascii_digit()) && run.text.starts_with(|c: char| c.is_ascii_digit());
+                let seuil = if chiffres { seuil.max(stats.get(line_of[pi]).map_or(0.0, |s| s.0) * 0.5) } else { seuil };
                 let gap = !new_line && !ponct_apres && !ouvrant && !nombre && run.rect.x - p.rect.right() > seuil;
                 if newlines {
                     if new_line {
@@ -629,6 +633,14 @@ mod tests {
         let rects = sample().locate("HelloWorldsecond", 0);
         assert_eq!(rects.len(), 2);
         assert!(rects[0].y < rects[1].y);
+    }
+
+    #[test]
+    fn le_chiffre_un_ne_coupe_pas_une_annee() {
+        let g = |t: &str, x: f32, w: f32| Run { text: t.into(), rect: NormRect { x, y: 0.1, w, h: 0.014 } };
+        // Chiffres au pas de 0,010 ; le 1 n'en occupe que 0,004.
+        let pt = PageText::new(vec![g("2", 0.1, 0.009), g("0", 0.11, 0.009), g("1", 0.123, 0.004), g("6", 0.13, 0.009)]);
+        assert_eq!(pt.text(), "2016");
     }
 
     #[test]

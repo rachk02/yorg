@@ -40,7 +40,7 @@ Sélection de texte avec une barre d'actions : copier, copier avec la référenc
 
 ### Connaître le document
 
-Le panneau d'infos (Ctrl+I) réunit les métadonnées et la progression.
+Le panneau d'infos (Ctrl+I) réunit la fiche du livre et la progression. Titre, auteur, éditeur, année, ISBN et langue sont lus dans le PDF, jamais cherchés en ligne ; ce qui est déduit du texte est indiqué comme tel.
 
 [![Panneau d'infos du document : métadonnées et progression](docs/captures/infos.png)](docs/captures/infos.png)
 
@@ -128,7 +128,7 @@ Taille des exécutables : `Yorg.exe` 768 000 octets, `visualiseur.exe` 17 150 97
 ## Où sont vos fichiers
 
 - Vos PDF restent là où ils sont : Yorg ne les copie pas et ne les déplace pas.
-- La bibliothèque, les positions de lecture, les rubans, les surlignages et commentaires (dossier \`surlignages\`), les couvertures (dossier `couvertures`) et les réglages sont dans `%APPDATA%\LecteurPDF`.
+- La bibliothèque, les positions de lecture, les rubans, les surlignages et commentaires (dossier \`surlignages\`), les couvertures (dossier \`couvertures\`), les fiches des livres (dossier \`fiches\`) et les réglages sont dans `%APPDATA%\LecteurPDF`.
 - Retirer un document de la bibliothèque ne supprime jamais le fichier.
 
 ## Confidentialité

@@ -235,15 +235,48 @@ fn enregistrer_couverture(doc: &gpui_pdf::Document, f: &PathBuf) {
     }
 }
 
-/// Couvertures manquantes demandees par l'accueil, faites en arriere-plan.
+/// Fiche du livre : metadonnees du PDF, puis XMP, puis page de copyright.
+fn faire_fiche(doc: &gpui_pdf::Document) -> Fiche {
+    let i = gpui_pdf::infos_document(doc);
+    let (xmp, langue) = gpui_pdf::xmp_et_langue(doc);
+    let mut f = Fiche::default();
+    f.mettre("Titre", i.titre.filter(|t| titre_utile(t)));
+    f.mettre("Auteur", i.auteur);
+    if let Some(x) = &xmp { f.completer_xmp(x); }
+    f.mettre("Langue", langue.filter(|l| l.len() >= 2 && l.chars().all(|c| c.is_ascii_alphabetic() || c == '-')).map(|l| nom_langue(&l)));
+    f.mettre("Sujet", i.sujet);
+    f.mettre("Mots-clés", i.mots_cles);
+    let n = doc.pages().len();
+    let texte: String = (0..n.min(12)).filter_map(|p| gpui_pdf::extract_page_text(doc, p)).map(|t| t.text() + "\n").collect();
+    f.completer_texte(&texte);
+    f.mettre("Pages", Some(n.to_string()));
+    f.mettre("Format", i.format.map(format_papier));
+    f.mettre("Créé le", i.cree);
+    f.mettre("Modifié le", i.modifie);
+    f.mettre("Créé avec", i.createur);
+    f.mettre("Producteur", i.producteur);
+    f.mettre("Version", Some(format!("PDF {}", i.version)));
+    f
+}
+/// Couverture et fiche d'un document, si elles manquent.
+fn garnir(doc: &gpui_pdf::Document, c: &std::path::Path) {
+    let (couv, fic) = (fichier_couverture(c), chemin_fiche(&dossier_donnees(), c));
+    if !fic.is_file() {
+        let _ = fs::create_dir_all(dossier_donnees().join("fiches"));
+        let _ = fs::write(&fic, faire_fiche(doc).coder());
+    }
+    if !couv.is_file() { enregistrer_couverture(doc, &couv); }
+}
+
+/// Couvertures et fiches manquantes demandees par l'accueil, faites en arriere-plan. Un fichier
+/// reste dans le nuage n'est pas lu : cela le telechargerait sans que personne l'ait demande.
 fn produire_couvertures(liste: Vec<PathBuf>, cx: &mut App) {
     cx.background_executor().spawn(async move {
         for c in liste {
-            let f = fichier_couverture(&c);
-            if f.is_file() { continue; }
+            if en_ligne(&c) || (fichier_couverture(&c).is_file() && chemin_fiche(&dossier_donnees(), &c).is_file()) { continue; }
             let Ok(o) = fs::read(&c) else { continue };
             let Ok(doc) = gpui_pdf::parse_with_password(Arc::new(o), "") else { continue };
-            enregistrer_couverture(&doc, &f);
+            garnir(&doc, &c);
         }
         liberer_memoire();
     })
@@ -478,6 +511,7 @@ use biblio::*;
 use yorg_commun::raccourcis;
 use raccourcis::{touches, RACCOURCIS};
 use yorg_commun::onglets::Onglets;
+use yorg_commun::fiches::{chemin_fiche, en_ligne, nom_langue, titre_utile, Fiche};
 
 // ---------- Animations de l'interface ----------
 use yorg_commun::transitions::{douceur, Transitions};
@@ -686,6 +720,7 @@ struct Lecteur {
     biblio: Bibliotheque,
     /// Panneau d'infos du document, a droite (Ctrl+I).
     infos: bool,
+    fiche: Option<Fiche>,
     infos_doc: Option<gpui_pdf::InfosPdf>,
     surlignages: Vec<Surlignage>,
     vs: vues::Vues,
@@ -770,7 +805,7 @@ impl Lecteur {
         window.focus(&focus, cx);
         let mut this = Self {
             focus, sombre, vue: None, courant: None, onglets: Onglets::default(), defil_onglets: gpui::ScrollHandle::new(), recents: lire_recents(),
-            biblio: Bibliotheque::lire(&dossier_donnees()), infos: false, infos_doc: None, surlignages: Vec::new(),
+            biblio: Bibliotheque::lire(&dossier_donnees()), infos: false, infos_doc: None, fiche: None, surlignages: Vec::new(),
             vs: vues::Vues::default(), rotation: 0, gauche_zen: false, fermeture: 0, a_vider: false, couverture_faite: false,
             barre, aide: false, plein_ecran: false, coquille, liberation: None, reduction: None,
             reglages, systeme_sombre, panneau_reglages: reglages_ouverts, mode_reglages: reglages_ouverts, grain: None,
@@ -1058,6 +1093,7 @@ impl Lecteur {
     fn suivre_vue(&mut self, vue: Entity<PdfView>, chemin: PathBuf, neuve: bool, nouvel_onglet: bool, window: &mut Window, cx: &mut Context<Self>) {
         self.surlignages = lire_surlignages(&chemin);
         self.infos_doc = None;
+        self.fiche = None;
         self.couverture_faite = false;
         // La barre de titre suit l'etat du document (page courante, zoom...).
         self._abonnements.truncate(2);
@@ -1192,6 +1228,7 @@ impl Lecteur {
         self.reprise = None;
         self.zoom_en_attente = false;
         self.infos_doc = None;
+        self.fiche = None;
         self.signets.clear();
         self.surlignages.clear();
         self.oublier_vues(window, cx);
@@ -1440,12 +1477,11 @@ impl Lecteur {
     /// Couverture du document ouvert (une fois), pour l'accueil et le panneau d'infos.
     fn produire_couverture(&mut self, cx: &mut Context<Self>) {
         let (Some(v), Some(c)) = (self.vue.clone(), self.courant.clone()) else { return };
-        let f = fichier_couverture(&c);
-        if f.is_file() { return; }
+        if fichier_couverture(&c).is_file() && chemin_fiche(&dossier_donnees(), &c).is_file() { return; }
         let Some(doc) = v.read(cx).document() else { return };
         cx.spawn(async move |this, cx| {
-            let f2 = f.clone();
-            cx.background_executor().spawn(async move { enregistrer_couverture(&doc, &f2) }).await;
+            cx.background_executor().spawn(async move { garnir(&doc, &c) }).await;
+            let _ = this.update(cx, |this, _| this.fiche = None);
             let _ = this.update(cx, |_, cx| cx.notify());
         })
         .detach();
@@ -1454,6 +1490,7 @@ impl Lecteur {
     fn basculer_infos(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.infos = !self.infos;
         self.infos_doc = None;
+        self.fiche = None;
         self.refocaliser(window, cx);
         cx.notify();
     }
@@ -1621,7 +1658,7 @@ impl Lecteur {
         let c_ouvrir = chemin.clone();
         let c_retirer = chemin.clone();
         let complet: SharedString = chemin.to_string_lossy().into_owned().into();
-        let nom: SharedString = chemin.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default().into();
+        let nom: SharedString = yorg_commun::fiches::nom_lisible(chemin).into();
         div()
             .id(("biblio", i))
             .group("ligne")
@@ -2336,14 +2373,18 @@ impl Lecteur {
             self.infos_doc = v.read(cx).infos();
         }
         let inf = self.infos_doc.clone().unwrap_or_default();
+        if self.fiche.is_none() {
+            self.fiche = fs::read_to_string(chemin_fiche(&dossier_donnees(), &c)).ok().map(|t| Fiche::decoder(&t));
+        }
+        let fiche = self.fiche.clone().unwrap_or_default();
         let (page, total) = {
             let vr = v.read(cx);
             (vr.current_page_number(), vr.page_count())
         };
         let pct = (page * 100).checked_div(total).unwrap_or(0);
         let taille = fs::metadata(&c).map(|m| m.len()).unwrap_or(0);
-        let titre: SharedString = inf.titre.clone().unwrap_or_else(|| nom_court(&c).to_string()).into();
-        let sous_titre: SharedString = [inf.auteur.clone(), Some(format!("{} pages", inf.pages)), Some(taille_lisible(taille))]
+        let titre: SharedString = fiche.get("Titre").map(str::to_string).unwrap_or_else(|| yorg_commun::fiches::nom_lisible(&c)).into();
+        let sous_titre: SharedString = [fiche.get("Auteur").map(str::to_string), Some(format!("{} pages", inf.pages)), Some(taille_lisible(taille))]
             .into_iter().flatten().collect::<Vec<_>>().join(" · ").into();
         let couv = fichier_couverture(&c);
         let couverture = if couv.is_file() {
@@ -2360,13 +2401,12 @@ impl Lecteur {
         let section = |t: &'static str| div().pt(px(6.)).text_size(px(14.)).font_weight(FontWeight::SEMIBOLD).text_color(p.texte).child(t);
         let ouvert = lire_entree("ouvertures.txt", &c).and_then(|s| s.parse::<u64>().ok()).map(depuis);
         let mut details = div().flex().flex_col().rounded(px(9.)).border_1().border_color(p.bordure).overflow_hidden();
-        for (nom, val) in [
-            ("Titre", inf.titre.clone()), ("Auteur", inf.auteur.clone()), ("Sujet", inf.sujet.clone()),
-            ("Mots-clés", inf.mots_cles.clone()), ("Créé avec", inf.createur.clone()), ("Producteur", inf.producteur.clone()),
-            ("Créé le", inf.cree.clone()), ("Modifié le", inf.modifie.clone()), ("Format", inf.format.map(format_papier)),
-            ("Taille", Some(taille_lisible(taille))), ("Version", Some(format!("PDF {}", inf.version))),
-            ("Ouvert", ouvert), ("Dossier", c.parent().map(|d| d.display().to_string())),
-        ] {
+        let mut lignes: Vec<(SharedString, Option<String>)> = fiche.0.iter().filter(|(n, _)| n != "Pages").map(|(n, v)| (n.clone().into(), Some(v.clone()))).collect();
+        lignes.extend([
+            ("Taille".into(), Some(taille_lisible(taille))), ("Ouvert".into(), ouvert),
+            ("Fichier".into(), Some(nom_court(&c).to_string())), ("Dossier".into(), c.parent().map(|d| d.display().to_string())),
+        ]);
+        for (nom, val) in lignes {
             if let Some(val) = val {
                 details = details.child(div().flex().gap(px(10.)).px(px(12.)).py(px(7.)).border_b_1().border_color(p.bordure)
                     .child(div().w(px(84.)).flex_none().text_size(px(12.)).text_color(p.texte_doux).child(nom))
@@ -2754,6 +2794,30 @@ mod essais {
         assert_eq!((r[0].page, r[0].occurrence, r[0].couleur.as_str()), (3, 1, "vert"));
         assert_eq!((r[0].citation.as_str(), r[0].note.as_str()), (s.citation.as_str(), s.note.as_str()));
         assert_eq!((r[0].x, r[0].y), (0.25, 0.5));
+    }
+
+    /// Sur de vrais PDF : YORG_LIVRES=<dossier> cargo test --release livres -- --ignored --nocapture
+    #[test]
+    #[ignore = "demande un dossier de PDF dans YORG_LIVRES"]
+    fn livres() {
+        let dossier = std::env::var("YORG_LIVRES").expect("YORG_LIVRES");
+        for f in fs::read_dir(dossier).unwrap().flatten().map(|f| f.path()).filter(|f| est_pdf(f)) {
+            use std::os::windows::fs::MetadataExt;
+            // Fichier resté dans le nuage : le lire le téléchargerait.
+            if fs::metadata(&f).is_ok_and(|m| m.file_attributes() & 0x40_1000 != 0) { continue; }
+            let t = std::time::Instant::now();
+            let Ok(doc) = gpui_pdf::parse(std::sync::Arc::new(fs::read(&f).unwrap())) else {
+                println!("ILLISIBLE {}", f.display());
+                continue;
+            };
+            let lecture = t.elapsed();
+            let plan = gpui_pdf::outline(&doc);
+            println!("{}", faire_fiche(&doc).coder().lines().map(|l| format!("    {}\n", l.chars().take(150).collect::<String>())).collect::<String>());
+            let liens: Vec<_> = gpui_pdf::page_links(&doc).into_iter().flatten().collect();
+            println!("{} : {} pages, lecture {} ms, plan {} dont {} actifs, liens {} dont {} internes, total {} ms",
+                nom_court(&f), doc.pages().len(), lecture.as_millis(), plan.len(), plan.iter().filter(|o| o.page.is_some()).count(), liens.len(),
+                liens.iter().filter(|l| matches!(l.target, gpui_pdf::LinkTarget::Page(_))).count(), t.elapsed().as_millis());
+        }
     }
 
     #[test]

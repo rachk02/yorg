@@ -733,6 +733,30 @@ pub struct InfosPdf {
     pub format: Option<(f32, f32)>,
 }
 
+/// Ajout lecteur-pdf : metadonnees d'un document, ouvert ou non dans une vue.
+pub fn infos_document(doc: &Document) -> InfosPdf {
+    let m = doc.metadata();
+    let t = |b: &Option<Box<[u8]>>| b.as_deref().and_then(texte_pdf);
+    let date = |d: &hayro::hayro_syntax::object::DateTime| format!("{:02}/{:02}/{} à {:02}:{:02}", d.day, d.month, d.year, d.hour, d.minute);
+    let v = format!("{:?}", doc.version());
+    let v = v.trim_start_matches("Pdf");
+    let version = if v.len() == 2 { format!("{}.{}", &v[..1], &v[1..]) } else { v.to_string() };
+    InfosPdf {
+        titre: t(&m.title), auteur: t(&m.author), sujet: t(&m.subject), mots_cles: t(&m.keywords),
+        createur: t(&m.creator), producteur: t(&m.producer), cree: m.creation_date.as_ref().map(date), modifie: m.modification_date.as_ref().map(date), version,
+        pages: doc.pages().len(), format: doc.pages().first().map(|p| p.render_dimensions()),
+    }
+}
+
+/// Ajout lecteur-pdf : metadonnees XMP (XML) et langue declarees dans le catalogue.
+pub fn xmp_et_langue(doc: &Document) -> (Option<String>, Option<String>) {
+    use hayro::hayro_syntax::object::{Dict, Stream, String as Texte};
+    let xref = doc.xref();
+    let Some(c) = xref.get::<Dict>(xref.root_id()) else { return (None, None) };
+    let xmp = c.get::<Stream>("Metadata").and_then(|s| s.decoded().ok().map(|b| String::from_utf8_lossy(&b).into_owned()));
+    (xmp, c.get::<Texte>("Lang").and_then(|l| texte_pdf(l.as_bytes())))
+}
+
 /// Chaine de texte PDF : UTF-16 (avec BOM) ou PDFDocEncoding (proche du Latin-1).
 fn texte_pdf(b: &[u8]) -> Option<String> {
     let s = if b.len() >= 2 && b[0] == 0xfe && b[1] == 0xff {
@@ -2246,21 +2270,7 @@ impl PdfView {
     }
 
     /// Ajout lecteur-pdf : metadonnees du document.
-    pub fn infos(&self) -> Option<InfosPdf> {
-        let doc = self.pdf.as_ref()?;
-        let m = doc.metadata();
-        let t = |b: &Option<Box<[u8]>>| b.as_deref().and_then(texte_pdf);
-        let cree = m.creation_date.as_ref().map(|d| format!("{:02}/{:02}/{} à {:02}:{:02}", d.day, d.month, d.year, d.hour, d.minute));
-        let modifie = m.modification_date.as_ref().map(|d| format!("{:02}/{:02}/{} à {:02}:{:02}", d.day, d.month, d.year, d.hour, d.minute));
-        let v = format!("{:?}", doc.version());
-        let v = v.trim_start_matches("Pdf");
-        let version = if v.len() == 2 { format!("{}.{}", &v[..1], &v[1..]) } else { v.to_string() };
-        Some(InfosPdf {
-            titre: t(&m.title), auteur: t(&m.author), sujet: t(&m.subject), mots_cles: t(&m.keywords),
-            createur: t(&m.creator), producteur: t(&m.producer), cree, modifie, version,
-            pages: self.dims.len(), format: self.dims.first().copied(),
-        })
-    }
+    pub fn infos(&self) -> Option<InfosPdf> { self.pdf.as_ref().map(|d| infos_document(d)) }
 
     /// Ajout lecteur-pdf : revenir a l'endroit d'avant le dernier saut.
     pub fn retour(&mut self, cx: &mut Context<Self>) {
@@ -4395,20 +4405,31 @@ impl PdfView {
         let n = self.dims.len();
         cx.spawn(async move |this, cx| {
             // Page par page : on ne garde que les lignes, jamais tout le texte.
-            let items = cx
-                .background_executor()
-                .spawn(async move {
+            // Un gros livre se lit en quatre parts a la fois.
+            let ex = cx.background_executor().clone();
+            let part = n.div_ceil(4).max(1);
+            let parts: Vec<_> = (0..n).step_by(part).map(|debut| {
+                let pdf = pdf.clone();
+                ex.spawn(async move {
                     let mut lignes = Vec::new();
-                    for p in 0..n {
+                    for p in debut..(debut + part).min(n) {
                         if let Some(pt) = extract_page_text(&pdf, p) {
-                            for l in pt.lignes() {
-                                lignes.push((p, l));
-                            }
+                            lignes.extend(pt.lignes().into_iter().map(|l| (p, l)));
                         }
                     }
-                    construire_sommaire(lignes, n)
+                    lignes
                 })
-                .await;
+            }).collect();
+            let mut lignes = Vec::new();
+            for p in parts { lignes.extend(p.await); }
+            let items = ex.spawn(async move {
+                let mut items = construire_sommaire(lignes, n);
+                // Un titre courant, repete en haut des pages, n'est pas un titre de chapitre.
+                let mut vus = std::collections::HashMap::<String, usize>::new();
+                for i in &items { *vus.entry(i.title.clone()).or_default() += 1; }
+                items.retain(|i| vus[&i.title] <= 3);
+                items
+            }).await;
             let _ = this.update(cx, |this, cx| {
                 this.outline = items;
                 this.auto_toc_fait = true;

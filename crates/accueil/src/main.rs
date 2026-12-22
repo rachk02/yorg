@@ -4,11 +4,11 @@
 //! A l'ouverture d'un PDF, elle lance le visualiseur GPUI au meme endroit et se cache ;
 //! quand le document est ferme (Ctrl+W), elle reapparait.
 
-use std::{collections::HashMap, ffi::c_void, fs, path::{Path, PathBuf}, ptr::null_mut as nul};
+use std::{collections::{HashMap, VecDeque}, sync::{Mutex, atomic::{AtomicU32, AtomicU64, Ordering::Relaxed}}, ffi::c_void, fs, path::{Path, PathBuf}, ptr::null_mut as nul};
 use windows_sys::Win32::{
     Foundation::*,
     Graphics::{Dwm::*, Gdi::*},
-    System::{Com::{CoInitializeEx, CoTaskMemFree}, LibraryLoader::GetModuleHandleW, Registry::*, Threading::*},
+    System::{Com::{CoInitializeEx, CoTaskMemFree}, LibraryLoader::GetModuleHandleW, ProcessStatus::K32EnumProcesses, Registry::*, Threading::*},
     UI::{
         Controls::Dialogs::*, HiDpi::*, Input::KeyboardAndMouse::*, Shell::*,
         WindowsAndMessaging::*,
@@ -19,6 +19,7 @@ include!(concat!(env!("OUT_DIR"), "/icones.rs"));
 
 const WM_VISU_PRET: u32 = WM_APP + 1;
 const WM_VISU_FIN: u32 = WM_APP + 2;
+const WM_NUAGE: u32 = WM_APP + 4; // telechargement : 0 echec, 1 un livre arrive, 2 fini, 3 service en demarrage, 4 avancement
 const CODE_RETOUR: u32 = 10; // le visualiseur rend la main a la coquille
 
 // ---------- Utilitaires ----------
@@ -251,6 +252,7 @@ fn police(taille: i32, gras: bool) -> HFONT {
 // ---------- Bibliotheque et raccourcis (partages avec le visualiseur) ----------
 use yorg_commun::bibliotheque as biblio;
 use biblio::*;
+use yorg_commun::fiches::{chemin_fiche, en_ligne, nom_lisible, Fiche};
 use yorg_commun::raccourcis;
 use raccourcis::{touches, RACCOURCIS};
 
@@ -280,19 +282,27 @@ fn depuis(secs: u64) -> String {
     let j = maintenant.saturating_sub(secs) / 86400;
     match j { 0 => "Aujourd'hui".into(), 1 => "Hier".into(), 2..=13 => format!("Il y a {j} j"), 14..=59 => format!("Il y a {} sem.", j / 7), _ => format!("Il y a {} mois", j / 30) }
 }
-fn nom_doc(p: &Path) -> String {
-    p.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
-}
+fn nom_doc(p: &Path) -> String { nom_lisible(p) }
 
 // ---------- Etat ----------
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Zone {
     Rien, Reglages, Bascule, AjouterFichiers, AjouterDossier,
     Ligne(usize), Retirer(usize), Tuile(usize), DetailOuvrir, DetailFermer, DetailExplorer, DetailPanneau,
-    OuvrirCentre, Min, Max, Fermer, AideFond, AidePanneau,
+    OuvrirCentre, Nuage, Min, Max, Fermer, AideFond, AidePanneau,
 }
 
+/// Livres restes dans le nuage : ou en est leur telechargement.
+#[derive(Clone, Copy, PartialEq)]
+enum Nuage { Repos, Demarrage, EnCours, Erreur }
+
 struct App {
+    /// Fiche de chaque document, et s'il est reste dans le nuage.
+    livres: HashMap<PathBuf, (Fiche, bool)>,
+    nuage: Nuage,
+    /// Service qui garde les livres (Dropbox, OneDrive...), et livre a ouvrir des son arrivee.
+    service: &'static str,
+    a_ouvrir: Option<PathBuf>,
     hwnd: HWND,
     dpi: i32,
     sombre: bool,
@@ -307,11 +317,12 @@ struct App {
     positions: HashMap<String, (usize, usize)>,
     ouvertures: HashMap<String, u64>,
     /// Couvertures chargees (image GDI+ a la taille d'affichage) ; None : pas encore faite.
-    vignettes: HashMap<PathBuf, Option<usize>>,
+    vignettes: HashMap<(PathBuf, i32), Option<usize>>,
     defil_barre: i32,
     defil_grille: i32,
     zone_barre: RECT,
     essais_couv: u32,
+    reste_couv: usize,
     survol: Zone,
     presse: Zone,
     zones: Vec<(RECT, Zone)>,
@@ -324,6 +335,29 @@ fn app() -> &'static mut App { unsafe { &mut *APP } }
 
 fn dans(r: &RECT, x: i32, y: i32) -> bool { x >= r.left && x < r.right && y >= r.top && y < r.bottom }
 fn rc(l: i32, t: i32, r: i32, b: i32) -> RECT { RECT { left: l, top: t, right: r, bottom: b } }
+
+/// Bouton gris qui se remplit de noir selon l'avancement ; le texte change de couleur au passage.
+#[allow(clippy::too_many_arguments)]
+fn bouton_progres(g: *mut c_void, dc: HDC, r: RECT, part: f32, libelle: &str, police: HFONT, p: &Pal, clip: RECT) {
+    let rayon = (r.bottom - r.top) as f32 / 2.;
+    let format = DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS;
+    // Gris plein : les teintes de la palette sont transparentes.
+    let sombre = p.contenu < 0x808080;
+    arrondi(g, r, rayon, if sombre { 0xff3b3e42 } else { 0xffd9dadc });
+    texte(dc, libelle, r, police, p.texte, format);
+    let x = r.left + ((r.right - r.left) as f32 * part.clamp(0., 1.)).round() as i32;
+    let (haut, bas) = (r.top.max(clip.top), r.bottom.min(clip.bottom));
+    if x <= r.left || bas <= haut { return; }
+    unsafe {
+        SaveDC(dc);
+        IntersectClipRect(dc, r.left, haut, x, bas);
+        GdipSetClipRectI(g, r.left, haut, x - r.left, bas - haut, 0);
+        arrondi(g, r, rayon, 0xff000000 | p.texte);
+        texte(dc, libelle, r, police, p.contenu, format);
+        RestoreDC(dc, -1);
+        GdipSetClipRectI(g, clip.left, clip.top, clip.right - clip.left, clip.bottom - clip.top, 0);
+    }
+}
 
 /// Largeur d'un texte dans une police, en pixels.
 fn largeur_texte(dc: HDC, s: &str, police: HFONT) -> i32 {
@@ -396,6 +430,16 @@ impl App {
         if self.choisi.as_ref().is_some_and(|c| !c.is_file()) { self.choisi = None; }
         // Les couvertures qui manquaient sont peut-etre pretes.
         self.vignettes.retain(|_, v| v.is_some());
+        self.livres.clear();
+    }
+
+    fn livre(&mut self, f: &Path) -> &(Fiche, bool) {
+        self.livres.entry(f.to_path_buf()).or_insert_with(|| {
+            (Fiche::decoder(&fs::read_to_string(chemin_fiche(&dossier_donnees(), f)).unwrap_or_default()), en_ligne(f))
+        })
+    }
+    fn titre(&mut self, f: &Path) -> String {
+        self.livre(f).0.get("Titre").map(str::to_string).unwrap_or_else(|| nom_doc(f))
     }
 
     /// Tous les PDF de la bibliotheque (dossiers suivis puis fichiers), sans doublon.
@@ -418,7 +462,8 @@ impl App {
 
     /// Couverture chargee a la largeur d'affichage (GDI+, lissage de qualite), gardee en cache.
     fn vignette(&mut self, f: &Path, largeur: i32) -> Option<*mut c_void> {
-        if let Some(v) = self.vignettes.get(f) { return v.map(|x| x as *mut c_void); }
+        let cle = (f.to_path_buf(), largeur);
+        if let Some(v) = self.vignettes.get(&cle) { return v.map(|x| x as *mut c_void); }
         let fic = fichier_couverture(f);
         let mut res = None;
         if fic.is_file() {
@@ -446,7 +491,7 @@ impl App {
                 }
             }
         }
-        self.vignettes.insert(f.to_path_buf(), res);
+        self.vignettes.insert(cle, res);
         res.map(|x| x as *mut c_void)
     }
 
@@ -481,7 +526,8 @@ impl App {
             None => {
                 arrondi(g, r, rayon, p.survol);
                 let t = s(30);
-                icone(dc, "fichier", (r.left + r.right - t) / 2, (r.top + r.bottom - t) / 2 - s(8), t, p.pale);
+                let ico = if self.livre(f).1 { "nuage" } else { "fichier" };
+                icone(dc, ico, (r.left + r.right - t) / 2, (r.top + r.bottom - t) / 2 - s(8), t, p.pale);
                 let nom = nom_doc(f);
                 texte(dc, &nom, rc(r.left + s(8), (r.top + r.bottom) / 2 + s(14), r.right - s(8), (r.top + r.bottom) / 2 + s(32)), f_mini, p.pale, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
             }
@@ -700,7 +746,9 @@ impl App {
                 groupes[k].push(f);
             }
             groupes[0].sort_by_key(|f| std::cmp::Reverse(self.ouverture(f)));
-            let mut hauteur = s(20);
+            let nuages: Vec<PathBuf> = groupes.iter().flatten().filter(|f| self.livre(f).1).cloned().collect();
+            let bandeau = if nuages.is_empty() { 0 } else { s(58) };
+            let mut hauteur = s(20) + bandeau;
             for gr in &groupes {
                 if gr.is_empty() { continue; }
                 let rangs = (gr.len() as i32 + cols - 1) / cols;
@@ -716,6 +764,34 @@ impl App {
             let noms = ["En cours", "À lire", "Terminés"];
             let teintes = [0xffe8734au32, 0xffa0a3a8, 0xff4caf50];
             let mut y = corps.top + s(20) - self.defil_grille;
+            if bandeau > 0 {
+                let b = rc(gauche, y, droite_g - s(8), y + s(42));
+                arrondi(g, b, s(10) as f32, p.survol);
+                icone(dc, "nuage", b.left + s(12), b.top + s(12), s(18), p.texte);
+                let octets: u64 = nuages.iter().filter_map(|f| fs::metadata(f).ok()).map(|m| m.len()).sum();
+                let n = nuages.len();
+                let (quoi, action) = match self.nuage {
+                    Nuage::Repos => (if n > 1 { format!("{n} livres sont en ligne, pas sur ce PC ({})", taille_lisible(octets)) } else { format!("1 livre est en ligne, pas sur ce PC ({})", taille_lisible(octets)) }, "Télécharger"),
+                    Nuage::Demarrage => (format!("{} démarre. Cela peut prendre quelques minutes, le téléchargement suivra tout seul.", self.service), ""),
+                    Nuage::EnCours => (format!("Téléchargement : encore {n} ({})", taille_lisible(octets)), ""),
+                    Nuage::Erreur => (format!("{} ne répond pas. Vérifiez votre connexion, puis réessayez.", self.service), "Réessayer"),
+                };
+                let fin = if !action.is_empty() {
+                    let la = largeur_texte(dc, action, f_gras) + s(28);
+                    let r = rc(b.right - s(8) - la, b.top + s(7), b.right - s(8), b.bottom - s(7));
+                    arrondi(g, r, s(14) as f32, if survol == Zone::Nuage { 0xe0000000 | p.texte } else { argb(p.texte) });
+                    texte(dc, action, r, f_gras, p.contenu, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+                    self.zones.push((rc(r.left, r.top.max(clip.top), r.right, r.bottom.min(clip.bottom)), Zone::Nuage));
+                    r.left - s(10)
+                } else {
+                    let r = rc(b.right - s(8) - s(112), b.top + s(7), b.right - s(8), b.bottom - s(7));
+                    let t = avancement_total();
+                    bouton_progres(g, dc, r, t, &format!("{} %", (t * 100.) as i32), f_gras, &p, clip);
+                    r.left - s(10)
+                };
+                texte(dc, &quoi, rc(b.left + s(40), b.top, fin, b.bottom), f_norm, p.texte, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+                y += bandeau;
+            }
             for (gi, gr) in groupes.iter().enumerate() {
                 if gr.is_empty() { continue; }
                 // En-tete : point de couleur, nom du groupe et pastille avec le nombre.
@@ -753,8 +829,10 @@ impl App {
                         let l = ((piste.right - piste.left) as usize * (pg + 1) / tot) as i32;
                         arrondi(g, rc(piste.left, piste.top, piste.left + l.max(s(4)), piste.bottom), s(2) as f32, accent);
                     }
-                    texte(dc, &nom_doc(f), rc(x, ty + th + s(7), x + tw, ty + th + s(25)), if sv || ici { f_gras } else { f_norm }, p.texte, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS | DT_SINGLELINE);
-                    let meta = match gi { 0 if tot > 0 => format!("{} % lu", (pg + 1) * 100 / tot), 0 => format!("Page {}", pg + 1), 2 => "Terminé".to_string(), _ => "Pas encore ouvert".to_string() };
+                    let titre = self.titre(f);
+                    let (fiche, nuage) = self.livre(f).clone();
+                    texte(dc, &titre, rc(x, ty + th + s(7), x + tw, ty + th + s(25)), if sv || ici { f_gras } else { f_norm }, p.texte, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS | DT_SINGLELINE);
+                    let meta = match gi { 0 if tot > 0 => format!("{} % lu", (pg + 1) * 100 / tot), 0 => format!("Page {}", pg + 1), 2 => "Terminé".to_string(), _ if nuage => "En ligne".to_string(), _ => fiche.get("Auteur").unwrap_or("Pas encore ouvert").to_string() };
                     texte(dc, &meta, rc(x, ty + th + s(25), x + tw, ty + th + s(42)), f_petit, p.pale, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS | DT_SINGLELINE);
                     let zone = rc(x, ty.max(clip.top), x + tw, (ty + th + cap).min(clip.bottom));
                     self.zones.push((zone, Zone::Tuile(idx)));
@@ -847,14 +925,21 @@ impl App {
         let tx = couv.right + s(14);
         let (pg, tot) = self.progres(f);
         let taille = fs::metadata(f).map(|m| m.len()).unwrap_or(0);
-        texte_multi(dc, &nom_doc(f), rc(tx, pn.top + s(100), pn.right - pad, couv.bottom - s(18)), f_grand, p.texte);
+        let titre = self.titre(f);
+        let (fiche, nuage) = self.livre(f).clone();
+        texte_multi(dc, &titre, rc(tx, pn.top + s(100), pn.right - pad, couv.bottom - s(18)), f_grand, p.texte);
         let meta = if tot > 0 { format!("{} pages · {}", tot, taille_lisible(taille)) } else { taille_lisible(taille) };
         texte(dc, &meta, rc(tx, couv.bottom - s(18), pn.right - pad, couv.bottom), f_petit, p.doux, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
         let mut y = couv.bottom + s(18);
         let b = rc(pn.left + pad, y, pn.right - pad, y + s(42));
-        arrondi(g, b, s(21) as f32, if survol == Zone::DetailOuvrir { 0xe0000000 | p.texte } else { argb(p.texte) });
-        let libelle = if pg > 0 && (tot == 0 || pg + 1 < tot) { "Continuer la lecture" } else { "Ouvrir" };
-        texte(dc, libelle, b, f_gras, p.contenu, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        if let Some(part) = avancement(f).filter(|_| nuage) {
+            let mot = if self.nuage == Nuage::Demarrage { format!("{} démarre…", self.service) } else if part > 0. { format!("Téléchargement {} %", (part * 100.) as i32) } else if COURANT.lock().unwrap().as_deref() == Some(f) { "Téléchargement…".to_string() } else { "En attente…".to_string() };
+            bouton_progres(g, dc, b, part, &mot, f_gras, p, pn);
+        } else {
+            arrondi(g, b, s(21) as f32, if survol == Zone::DetailOuvrir { 0xe0000000 | p.texte } else { argb(p.texte) });
+            let libelle = if nuage { "Télécharger et ouvrir" } else if pg > 0 && (tot == 0 || pg + 1 < tot) { "Continuer la lecture" } else { "Ouvrir" };
+            texte(dc, libelle, b, f_gras, p.contenu, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        }
         self.zones.push((b, Zone::DetailOuvrir));
         y += s(56);
 
@@ -877,8 +962,12 @@ impl App {
         y += s(30);
         let dossier = f.parent().map(nom_affiche).unwrap_or_default();
         let emplacement = f.parent().map(|d| d.display().to_string()).unwrap_or_default();
-        let lignes = [("Dossier", dossier), ("Taille", taille_lisible(taille)), ("Emplacement", emplacement)];
-        let hl = s(34);
+        let hl = s(30);
+        // Autant d'informations que la hauteur le permet ; la fiche entiere est dans le lecteur (Ctrl+I).
+        let place = ((pn.bottom - y - s(56)) / hl).max(3) as usize;
+        let mut lignes: Vec<(&str, String)> = ["Auteur", "Éditeur", "Année", "ISBN", "Langue", "Pages", "Sujet", "Mots-clés"].into_iter()
+            .filter_map(|n| fiche.get(n).map(|v| (n, v.trim_end_matches(" (page de copyright)").to_string()))).take(place - 3).collect();
+        lignes.extend([("Dossier", dossier), ("Taille", taille_lisible(taille)), ("Emplacement", emplacement)]);
         let carte = rc(pn.left + pad, y, pn.right - pad, y + hl * lignes.len() as i32);
         arrondi(g, carte, s(10) as f32, p.bordure);
         arrondi(g, rc(carte.left + 1, carte.top + 1, carte.right - 1, carte.bottom - 1), s(9) as f32, argb(p.contenu));
@@ -886,8 +975,8 @@ impl App {
             let yl = y + k as i32 * hl;
             if k > 0 { arrondi(g, rc(carte.left + s(12), yl, carte.right - s(12), yl + 1), 0.0, p.bordure); }
             texte(dc, nom, rc(carte.left + s(12), yl, carte.left + s(110), yl + hl), f_petit, p.doux, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-            let coupe = if k == 2 { DT_PATH_ELLIPSIS } else { DT_END_ELLIPSIS };
-            texte(dc, val, rc(carte.left + s(110), yl, carte.right - s(12), yl + hl), f_petit, p.texte, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | coupe);
+            let coupe = if k + 1 == lignes.len() { DT_PATH_ELLIPSIS } else { DT_END_ELLIPSIS };
+            texte(dc, val, rc(carte.left + s(92), yl, carte.right - s(12), yl + hl), f_petit, p.texte, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | coupe);
         }
         y = carte.bottom + s(12);
         let b = rc(pn.left + pad, y, pn.right - pad, y + s(32));
@@ -979,13 +1068,161 @@ fn demander_dossier() {
     }
 }
 
+/// Service qui garde un fichier, d'apres son dossier, et son programme s'il est installe.
+fn service_nuage(f: &Path) -> (&'static str, Option<PathBuf>) {
+    let chemin = f.to_string_lossy().to_lowercase();
+    let (nom, places): (&str, &[(&str, &str)]) = if chemin.contains("\\dropbox") {
+        ("Dropbox", &[("ProgramFiles(x86)", r"Dropbox\Client\Dropbox.exe"), ("ProgramFiles", r"Dropbox\Client\Dropbox.exe"), ("LOCALAPPDATA", r"Dropbox\Client\Dropbox.exe"), ("APPDATA", r"Dropbox\bin\Dropbox.exe")])
+    } else if chemin.contains("\\onedrive") {
+        ("OneDrive", &[("LOCALAPPDATA", r"Microsoft\OneDrive\OneDrive.exe"), ("ProgramFiles", r"Microsoft OneDrive\OneDrive.exe")])
+    } else {
+        ("Le service en ligne", &[])
+    };
+    (nom, places.iter().filter_map(|(v, p)| Some(PathBuf::from(std::env::var_os(v)?).join(p))).find(|p| p.is_file()))
+}
+
+// Telechargement en cours, partage entre le fil qui telecharge et la fenetre.
+static ATTENTE: Mutex<VecDeque<PathBuf>> = Mutex::new(VecDeque::new());
+static COURANT: Mutex<Option<PathBuf>> = Mutex::new(None);
+/// Avancement du livre en cours (pour mille), octets deja venus et octets attendus en tout.
+static PART: AtomicU32 = AtomicU32::new(0);
+static VENUS: AtomicU64 = AtomicU64::new(0);
+static ATTENDUS: AtomicU64 = AtomicU64::new(0);
+#[link(name = "kernel32")]
+extern "system" { fn GetCompressedFileSizeW(nom: *const u16, haut: *mut u32) -> u32; }
+/// Octets d'un fichier reellement presents sur le disque.
+fn octets_presents(f: &Path) -> u64 {
+    let mut haut = 0u32;
+    let bas = unsafe { GetCompressedFileSizeW(w(&f.to_string_lossy()).as_ptr(), &mut haut) };
+    if bas == u32::MAX { 0 } else { (haut as u64) << 32 | bas as u64 }
+}
+/// Processus en marche de ce programme (Dropbox en a plusieurs).
+fn processus(programme: &Path) -> Vec<u32> {
+    let Some(voulu) = programme.file_name().map(|n| n.to_string_lossy().to_lowercase()) else { return vec![] };
+    let (mut ids, mut lus) = (vec![0u32; 4096], 0u32);
+    unsafe { K32EnumProcesses(ids.as_mut_ptr(), (ids.len() * 4) as u32, &mut lus); }
+    ids.truncate(lus as usize / 4);
+    ids.retain(|&id| unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, id);
+        if h.is_null() { return false; }
+        let (mut nom, mut n) = ([0u16; 1024], 1024u32);
+        let ok = QueryFullProcessImageNameW(h, 0, nom.as_mut_ptr(), &mut n) != 0;
+        CloseHandle(h);
+        ok && String::from_utf16_lossy(&nom[..n as usize]).to_lowercase().rsplit('\\').next() == Some(voulu.as_str())
+    });
+    ids
+}
+/// Octets ecrits jusqu'ici par ces processus.
+fn octets_ecrits(ids: &[u32]) -> u64 {
+    ids.iter().map(|&id| unsafe {
+        let h = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, id);
+        if h.is_null() { return 0; }
+        let mut c: IO_COUNTERS = std::mem::zeroed();
+        let ok = GetProcessIoCounters(h, &mut c) != 0;
+        CloseHandle(h);
+        if ok { c.WriteTransferCount } else { 0 }
+    }).sum()
+}
+/// Avancement (0 a 1) du livre, s'il est en cours ou attend son tour.
+fn avancement(f: &Path) -> Option<f32> {
+    if COURANT.lock().unwrap().as_deref() == Some(f) { return Some(PART.load(Relaxed) as f32 / 1000.); }
+    ATTENTE.lock().unwrap().iter().any(|x| x == f).then_some(0.)
+}
+fn avancement_total() -> f32 { VENUS.load(Relaxed) as f32 / ATTENDUS.load(Relaxed).max(1) as f32 }
+
+/// Fait venir du nuage les livres qui n'y sont que la, ou un seul, ouvert des son arrivee et
+/// servi en premier. Les lire suffit : le service les telecharge. S'il est arrete, on le lance.
+fn telecharger(seul: Option<PathBuf>) {
+    /// ERROR_CLOUD_FILE_PROVIDER_NOT_RUNNING
+    const SERVICE_ARRETE: i32 = 362;
+    let a = app();
+    let enligne: Vec<PathBuf> = match &seul { Some(f) => vec![f.clone()], None => a.documents().into_iter().filter(|f| en_ligne(f)).collect() };
+    let Some(premier) = enligne.first().cloned() else { return };
+    if seul.is_some() { a.a_ouvrir = seul; }
+    let actif = matches!(a.nuage, Nuage::EnCours | Nuage::Demarrage);
+    {
+        let mut file = ATTENTE.lock().unwrap();
+        if !actif { file.clear(); VENUS.store(0, Relaxed); ATTENDUS.store(0, Relaxed); }
+        let taille = |f: &Path| fs::metadata(f).map(|m| m.len()).unwrap_or(0);
+        for f in enligne.iter().rev() {
+            if actif && COURANT.lock().unwrap().as_ref() == Some(f) { continue; }
+            let deja = file.iter().position(|x| x == f);
+            if let Some(k) = deja { file.remove(k); } else { ATTENDUS.fetch_add(taille(f), Relaxed); }
+            file.push_front(f.clone());
+        }
+    }
+    redessiner();
+    if actif { return; }
+    let (nom, programme) = service_nuage(&premier);
+    // Demarrage sans ouvrir de fenetre ; sans effet si le service tourne deja.
+    let silence = if nom == "OneDrive" { "/background" } else { "/systemstartup" };
+    a.service = nom;
+    a.nuage = Nuage::EnCours;
+    let hwnd = a.hwnd as isize;
+    std::thread::spawn(move || {
+        let dire = |quoi: usize| unsafe { PostMessageW(hwnd as HWND, WM_NUAGE, quoi, 0); };
+        let echec = || { ATTENTE.lock().unwrap().clear(); *COURANT.lock().unwrap() = None; dire(0); };
+        let mut lance = false;
+        loop {
+            let Some(f) = ATTENTE.lock().unwrap().pop_front() else { break };
+            *COURANT.lock().unwrap() = Some(f.clone());
+            PART.store(0, Relaxed);
+            let (taille, avant) = (fs::metadata(&f).map(|m| m.len()).unwrap_or(0).max(1), VENUS.load(Relaxed));
+            let debut = std::time::Instant::now();
+            // Part affichee : elle glisse vers la part mesuree, qui avance par blocs.
+            let mut vue = 0f32;
+            let montrer = |vue: f32| { PART.store((vue * 1000.) as u32, Relaxed); VENUS.store(avant + (taille as f64 * vue as f64) as u64, Relaxed); dire(4); };
+            loop {
+                // Dropbox telecharge a part et ne pose le fichier qu'a la fin : ce qu'il ecrit
+                // dit ou il en est. Les autres services remplissent le fichier au fur et a mesure.
+                let ids = programme.as_deref().map(processus).unwrap_or_default();
+                let depart = octets_ecrits(&ids);
+                let (mut but, mut tour) = (0f32, 0u32);
+                // La lecture attend le service : un fil a part, pendant que celui-ci suit l'avancement.
+                let (dit, ecoute) = std::sync::mpsc::channel();
+                let g = f.clone();
+                std::thread::spawn(move || { let _ = dit.send(fs::File::open(&g).and_then(|mut f| std::io::copy(&mut f, &mut std::io::sink()))); });
+                let lu = loop {
+                    match ecoute.recv_timeout(std::time::Duration::from_millis(33)) {
+                        Ok(r) => break r,
+                        Err(_) => {
+                            if tour % 3 == 0 {
+                                let p = octets_presents(&f).max(octets_ecrits(&ids).saturating_sub(depart));
+                                but = but.max((p as f32 / taille as f32).min(0.97));
+                            }
+                            tour += 1;
+                            if but - vue > 0.001 { vue += (but - vue) * 0.14; montrer(vue); }
+                        }
+                    }
+                };
+                let Err(e) = lu else { break };
+                if e.raw_os_error() == Some(SERVICE_ARRETE) && !lance {
+                    lance = true;
+                    if programme.as_ref().is_none_or(|p| std::process::Command::new(p).arg(silence).spawn().is_err()) { echec(); return; }
+                    dire(3);
+                }
+                // Dropbox peut mettre plus de deux minutes a etre pret : on patiente jusqu'a cinq.
+                if !lance || debut.elapsed().as_secs() > 300 { echec(); return; }
+                std::thread::sleep(std::time::Duration::from_secs(2));
+            }
+            // Le bouton finit de se remplir avant l'ouverture.
+            while vue < 0.99 { vue += (1. - vue) * 0.35; montrer(vue); std::thread::sleep(std::time::Duration::from_millis(16)); }
+            PART.store(1000, Relaxed);
+            VENUS.store(avant + taille, Relaxed);
+            *COURANT.lock().unwrap() = None;
+            dire(1);
+        }
+        dire(2);
+    });
+}
+
 /// Demande au visualiseur (en veille) les couvertures qui manquent ; la grille se
 /// complete au fur et a mesure.
 fn demander_couvertures() {
     let a = app();
     if a.visualiseur { return; }
     let manquantes: Vec<String> = a.documents().into_iter()
-        .filter(|f| !fichier_couverture(f).is_file())
+        .filter(|f| !en_ligne(f) && !(fichier_couverture(f).is_file() && chemin_fiche(&dossier_donnees(), f).is_file()))
         .map(|f| f.display().to_string()).collect();
     if manquantes.is_empty() { return; }
     if envoyer_mode(format!("couvertures\n{}", manquantes.join("\n")), (0, 0, 0, 0), false) {
@@ -1066,7 +1303,9 @@ fn envoyer_mode(mode: String, b: (i32, i32, i32, i32), maxi: bool) -> bool {
         SetEvent(v.ouvrir) != 0
     }
 }
-fn lancer(chemin: PathBuf) { lancer_avec(Some(chemin)); }
+fn lancer(chemin: PathBuf) {
+    if en_ligne(&chemin) { telecharger(Some(chemin)); } else { lancer_avec(Some(chemin)); }
+}
 /// Les reglages s'ouvrent dans le visualiseur (meme interface) ; la coquille reprend
 /// la main quand on les ferme.
 fn lancer_reglages() { lancer_avec(None); }
@@ -1191,6 +1430,7 @@ fn agir(z: Zone) {
         Zone::DetailExplorer => if let Some(p) = &a.choisi {
             let _ = std::process::Command::new("explorer").arg(format!("/select,{}", p.display())).spawn();
         },
+        Zone::Nuage => telecharger(None),
         Zone::Reglages => lancer_reglages(),
         Zone::AideFond => { a.aide = false; redessiner(); }
         Zone::Min => unsafe { ShowWindow(a.hwnd, SW_MINIMIZE); },
@@ -1390,13 +1630,27 @@ unsafe extern "system" fn proc_fenetre(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                     a.essais_couv += 1;
                     let manquaient = a.vignettes.values().any(|v| v.is_none());
                     a.vignettes.retain(|_, v| v.is_some());
-                    if manquaient { redessiner(); }
-                    let manque = a.documents().iter().any(|f| !fichier_couverture(f).is_file());
+                    let avant = a.livres.values().filter(|l| l.0.0.is_empty()).count();
+                    if manquaient || avant > 0 { a.livres.clear(); redessiner(); }
+                    let reste = a.documents().iter().filter(|f| !en_ligne(f) && !fichier_couverture(f).is_file()).count();
+                    // Tant que les couvertures avancent, on continue de les attendre.
+                    if reste < a.reste_couv { a.essais_couv = 0; }
+                    a.reste_couv = reste;
+                    let manque = reste > 0;
                     if !manque || a.essais_couv > 30 || a.visualiseur { KillTimer(hwnd, 2); SetTimer(hwnd, 1, 1500, None); }
                 }
                 3 => { KillTimer(hwnd, 3); demander_couvertures(); }
                 _ => { KillTimer(hwnd, wp); liberer_memoire(); }
             }
+            0
+        }
+        WM_NUAGE if wp == 4 => { if a.nuage == Nuage::Demarrage && PART.load(Relaxed) > 0 { a.nuage = Nuage::EnCours; } redessiner(); 0 }
+        WM_NUAGE => {
+            a.nuage = match wp { 0 => Nuage::Erreur, 1 => Nuage::EnCours, 3 => Nuage::Demarrage, _ => Nuage::Repos };
+            a.livres.clear();
+            if wp == 1 || wp == 2 { demander_couvertures(); }
+            redessiner();
+            if let Some(f) = a.a_ouvrir.take_if(|f| (wp == 1 || wp == 2) && !en_ligne(f)) { lancer(f); }
             0
         }
         WM_VISU_PRET => { ShowWindow(hwnd, SW_HIDE); liberer_memoire(); 0 }
@@ -1489,7 +1743,7 @@ fn main() {
         let mut etat = Box::new(App {
             hwnd: nul(), dpi, sombre: false, barre: true, aide: false, biblio: Bibliotheque::default(),
             lignes: Vec::new(), tuiles: Vec::new(), choisi: None, positions: HashMap::new(), ouvertures: HashMap::new(),
-            vignettes: HashMap::new(), defil_barre: 0, defil_grille: 0, zone_barre: rc(0, 0, 0, 0), essais_couv: 0,
+            vignettes: HashMap::new(), livres: HashMap::new(), nuage: Nuage::Repos, service: "", a_ouvrir: None, defil_barre: 0, defil_grille: 0, zone_barre: rc(0, 0, 0, 0), essais_couv: 0, reste_couv: usize::MAX,
             survol: Zone::Rien, presse: Zone::Rien, zones: Vec::new(), visualiseur: false,
             reglages: lire_reglages(), grain: None,
         });

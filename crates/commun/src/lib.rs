@@ -2,6 +2,7 @@
 //! reglages et theme (couleurs, grain), bibliotheque de documents, onglets et liste des raccourcis.
 
 pub mod bibliotheque;
+pub mod fiches;
 pub mod onglets;
 pub mod raccourcis;
 pub mod theme;

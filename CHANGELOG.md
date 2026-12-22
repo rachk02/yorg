@@ -17,6 +17,11 @@
 - Nouvelles icônes, au même trait partout, et couleur prune du logo à la place du bleu.
 - Icônes calées sur les pixels, donc plus nettes, à 100 % comme aux échelles d'affichage supérieures.
 - Moins de travail à chaque image : la tranche se dessine en une passe, et une fenêtre immobile ne se redessine plus.
+- Fiche de chaque livre : titre, auteur, éditeur, année, ISBN, langue et autres informations lues dans le PDF, affichées dans l'accueil et le panneau d'infos.
+- Les livres restés dans Dropbox ou OneDrive sont signalés, avec un bouton pour les télécharger. Au clic, ce bouton devient gris puis se remplit de noir selon l'avancement. Yorg démarre Dropbox ou OneDrive au besoin, et ne télécharge plus rien sans demande.
+- Les liens internes et les plans à destinations nommées, fréquents dans les livres, fonctionnent.
+- Plan automatique des gros livres sans sommaire préparé sur quatre fils, sans les titres courants répétés.
+- Le texte copié ne coupe plus les nombres qui contiennent un 1 (« 2016 » devenait « 20 1 6 »).
 - Transitions douces : panneaux, onglets, menus, dossiers, survols, mode lecture, zoom et passage d'un document à l'autre. Réglage « Animations » dans Apparence.
 - Le zoom garde sous les yeux l'endroit qu'on lisait, au lieu de revenir en haut de la page. Ctrl et la molette zooment autour du pointeur.
 - Les flèches et la barre d'espace défilent en douceur, comme la molette.
