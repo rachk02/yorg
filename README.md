@@ -8,7 +8,7 @@
 
 [![Accueil de Yorg : la bibliothèque en grille de couvertures](docs/captures/accueil.png)](docs/captures/accueil.png)
 
-Les captures de ce dépôt montrent des fichiers de test.
+Les livres visibles dans les captures appartiennent à leurs auteurs et éditeurs ; le contrat et la signature sont fictifs.
 
 ## Pourquoi Yorg
 
@@ -50,7 +50,7 @@ Un stylo, des flèches, des cadres, du texte et votre signature se posent sur la
 
 Deux documents, ou deux endroits du même, s'affichent côte à côte. Leur défilement peut être lié, avec l'écart de votre choix.
 
-[![Deux versions d'un contrat fictif, côte à côte](docs/captures/comparer.png)](docs/captures/comparer.png)
+[![Deux livres côte à côte dans Yorg](docs/captures/comparer.png)](docs/captures/comparer.png)
 
 ### Remplir et ranger
 
