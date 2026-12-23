@@ -41,6 +41,8 @@ L'essentiel : des onglets, un affichage au choix, des notes dans la marge, l'imp
 - Dessiner sur les pages (Ctrl+Maj+D) : stylo, flèche, cadre, texte et signature, tracée à la souris ou prise en photo. Les dessins sont gardés à côté du PDF, suivent leurs pages, et s'écrivent dans la copie ; ils s'impriment aussi.
 - Comparer deux documents côte à côte (Ctrl+Maj+K), avec un défilement lié ou libre et une séparation qui se déplace.
 - L'accueil complet s'anime : panneau de détails, couvertures qui se rangent, barre latérale et défilement doux.
+- Correction : la page reste entière quand le panneau d'infos s'ouvre, et reprend sa taille quand il se ferme.
+- Présentation du projet en anglais (README.en.md).
 - Transitions douces : panneaux, onglets, menus, dossiers, survols, mode lecture, zoom et passage d'un document à l'autre. Réglage « Animations » dans Apparence.
 - Le zoom garde sous les yeux l'endroit qu'on lisait, au lieu de revenir en haut de la page. Ctrl et la molette zooment autour du pointeur.
 - Les flèches et la barre d'espace défilent en douceur, comme la molette.

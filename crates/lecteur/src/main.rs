@@ -798,8 +798,6 @@ struct Lecteur {
     avis_numero: u32,
     /// Impression en cours : ce drapeau l'arrete.
     impression: Option<Arc<std::sync::atomic::AtomicBool>>,
-    /// Ouverture de la marge a l'image precedente.
-    t_marge: f32,
     /// Parties gardees d'une image a l'autre : le defilement ne les recalcule pas.
     cote: Entity<Section>,
     bord: Entity<Section>,
@@ -852,7 +850,7 @@ impl Lecteur {
             reglages, systeme_sombre, panneau_reglages: reglages_ouverts, mode_reglages: reglages_ouverts, grain: None,
             glisse: None, bornes_curseurs: Rc::default(), rubrique: 0, zoom_en_attente: false, dernier_etat: None, precedente: None, bascule_t: None,
             signets: Vec::new(), reprise: None, zen: false, barre_zen: false, menu: false, sortants: Vec::new(), fondu: None,
-            avis: None, avis_numero: 0, impression: None, t_marge: 0.,
+            avis: None, avis_numero: 0, impression: None,
             cote: Section::nouvelle(|l, p, cx| l.barre_laterale(p, cx), cx),
             bord: Section::nouvelle(|l, p, cx| l.tranche(p, cx), cx), change: true,
             _abonnements: vec![apparence, activation, cx.observe_self(|this, _| this.change = true)],
@@ -2619,7 +2617,7 @@ impl Render for Lecteur {
             }
         }
         // Largeur de la carte du document, pour decider ce qui a la place de s'afficher.
-        let l_carte = f32::from(window.viewport_size().width) - if (self.barre || self.panneau_reglages) && !self.zen { LATERALE } else { 0. } - if self.infos { 330. } else { 0. };
+        let l_carte = f32::from(window.viewport_size().width) - if (self.barre || self.panneau_reglages) && !self.zen { LATERALE } else { 0. } - if self.infos { vues::L_INFOS } else { 0. };
         let l_volet = l_carte * self.ouverture_volet();
         let l_carte = l_carte - l_volet;
         let volet_droit = (l_volet > 0.).then(|| self.volet_comparer(l_volet, p, cx)).flatten();
@@ -2631,9 +2629,8 @@ impl Render for Lecteur {
         let t_ranger = anime("rangement", oui(self.rangement.ouvert && self.vue.is_some()), 220);
         if t_ranger == 0. && !self.rangement.ouvert { self.oublier_rangement(window, cx); }
         let t_marge = self.marge_visible(l_carte);
-        // `t_marge` avance depuis zero : la page s'ajuste des le depart, en meme temps.
-        self.faire_place(t_marge > self.t_marge || (t_marge >= 1. && self.t_marge >= 1.), l_carte, cx);
-        self.t_marge = t_marge;
+        // La page s'ajuste des le depart, sans attendre la fin de l'animation.
+        self.faire_place(self.marge_voulue(l_carte), l_carte, cx);
         let notes = self.marge_notes(t_marge, p, window, cx);
         let tranche = self.vue.is_some().then(|| Section::poser(&self.bord, vues::L_TRANCHE));
         let t_ensemble = anime("ensemble", oui(self.vs.ensemble && self.vue.is_some()), 220);
@@ -2735,7 +2732,7 @@ impl Render for Lecteur {
                 if this.comparer.glisse {
                     if e.pressed_button != Some(gpui::MouseButton::Left) { this.comparer.glisse = false; return; }
                     let (l, m) = (f32::from(window.viewport_size().width), if this.zen { 0. } else { this.marge() });
-                    let infos = if this.infos { 330. } else { 0. };
+                    let infos = if this.infos { vues::L_INFOS } else { 0. };
                     this.glisser_volet(f32::from(e.position.x), l - m - infos, l - infos - if this.barre && !this.zen { LATERALE } else { 0. }, cx);
                 }
             }))
@@ -2802,7 +2799,7 @@ impl Render for Lecteur {
                                             .children(page.map(|pg| div().absolute().inset_0().bg(p.contenu).opacity(t_reglages)
                                                 .child(div().size_full().pt(px((1. - t_reglages) * 10.)).opacity(apparait(&format!("rubrique-page-{}", self.rubrique), 180)).child(pg)))))
                                         .children(volet_droit)
-                                        .children(infos.map(|i| div().flex_none().h_full().w(px(330. * t_infos)).overflow_hidden().opacity(t_infos).flex().child(i)))),
+                                        .children(infos.map(|i| div().flex_none().h_full().w(px(vues::L_INFOS * t_infos)).overflow_hidden().opacity(t_infos).flex().child(i)))),
                             )
                             // Mode lecture : la barre du haut redescend par-dessus quand la souris
                             // touche le haut de la fenetre.

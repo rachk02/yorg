@@ -2,6 +2,8 @@
 
 # Yorg
 
+Français | [English](README.en.md)
+
 **Lecteur PDF léger pour Windows, écrit en Rust avec GPUI.** Un accueil en grille de couvertures, une bibliothèque dans la barre latérale, un lecteur qui s'ouvre instantanément.
 
 ![Licence GPL-3.0](https://img.shields.io/badge/licence-GPL--3.0-blue) ![Windows](https://img.shields.io/badge/plateforme-Windows-0078D6) ![Rust et GPUI](https://img.shields.io/badge/Rust-GPUI-orange) ![Version 0.1.0-rc.1](https://img.shields.io/badge/version-0.1.0--rc.1-lightgrey)
@@ -149,7 +151,7 @@ Mesures faites dans le Gestionnaire des tâches, sur le PC de l'auteur. Elles ne
 | PDF de 150 pages, plafond de 44 Mo | pic de 38,7 Mo |
 | PDF de 500 pages, plafond de 44 Mo | pic de 38,4 Mo |
 
-Taille des exécutables : `Yorg.exe` 1 014 784 octets, `visualiseur.exe` 19 990 528 octets.
+Taille des exécutables : `Yorg.exe` 1 014 784 octets, `visualiseur.exe` 19 991 040 octets.
 
 ## Où sont vos fichiers
 

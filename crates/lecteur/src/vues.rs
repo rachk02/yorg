@@ -9,6 +9,7 @@ use std::collections::HashMap;
 
 pub const RUBAN: u32 = 0xe8734a;
 pub const L_TRANCHE: f32 = 34.;
+pub const L_INFOS: f32 = 330.;
 const L_MARGE: f32 = 256.;
 /// Largeur (pixels) et nombre des miniatures gardees : environ 7 Mo au plus.
 const L_VIGNETTE: f32 = 170.;
@@ -43,7 +44,8 @@ pub struct Vues {
     plan_vu: Cell<Option<usize>>,
     plan_clic: Option<(usize, usize)>,
     /// La page a-t-elle deja fait place a la marge, et le zoom (avant, apres) si elle a retreci.
-    marge_ouverte: bool,
+    /// Ce qui prend de la place a droite de la page : (commentaires, infos).
+    a_droite: (bool, bool),
     /// Saisie du mot de passe d'un document protege.
     pub mdp: Option<(Entity<Champ>, Subscription)>,
     /// Surlignage sous la souris : son commentaire apparait dans une bande.
@@ -65,7 +67,7 @@ impl Default for Vues {
     fn default() -> Self {
         Self {
             cote: BIBLIO, mise: 0, papier: 0, volet: false, ensemble: false, mini: Miniatures::default(),
-            defil_pages: UniformListScrollHandle::new(), defil_plan: UniformListScrollHandle::new(), plan_vu: Cell::new(None), plan_clic: None, marge_ouverte: false, mdp: None, survole: None, survol_n: 0, zoom_marge: None, defil_ensemble: UniformListScrollHandle::new(),
+            defil_pages: UniformListScrollHandle::new(), defil_plan: UniformListScrollHandle::new(), plan_vu: Cell::new(None), plan_clic: None, a_droite: (false, false), mdp: None, survole: None, survol_n: 0, zoom_marge: None, defil_ensemble: UniformListScrollHandle::new(),
             apercu: None, bornes_tranche: Rc::default(), actif: None, champs: HashMap::new(), hauteurs: Rc::default(),
             pose: false, titres: HashMap::new(),
         }
@@ -92,7 +94,7 @@ impl Lecteur {
         self.vs.mdp = None;
         self.oublier_reponses(cx);
         self.oublier_dessins(cx);
-        self.vs.marge_ouverte = false;
+        self.vs.a_droite = (false, false);
         self.vs.survole = None;
         self.vs.zoom_marge = None;
     }
@@ -771,11 +773,12 @@ impl Lecteur {
     }
 
     /// Place de la marge, de 0 a 1 : elle s'ouvre quand le document a des commentaires.
-    pub fn marge_visible(&self, largeur: f32) -> f32 {
+    pub fn marge_voulue(&self, largeur: f32) -> bool {
         let assez = largeur > if self.vs.mise >= 2 { 1050. } else { 800. };
         let notes = self.surlignages.iter().any(|s| !s.note.is_empty() || self.vs.actif == Some(s.id));
-        anime("marge", oui(self.reglages.notes && assez && notes && self.vue.is_some()), 240)
+        self.reglages.notes && assez && notes && self.vue.is_some()
     }
+    pub fn marge_visible(&self, largeur: f32) -> f32 { anime("marge", oui(self.marge_voulue(largeur)), 240) }
     /// La souris arrive sur un passage (ou sur sa bande) ou s'en va. Un petit delai evite que la
     /// bande clignote au passage, et laisse le temps d'aller cliquer dessus.
     pub fn survoler_note(&mut self, id: Option<u64>, cx: &mut Context<Self>) {
@@ -859,25 +862,22 @@ impl Lecteur {
         ecrire_reglages(&self.reglages);
         cx.notify();
     }
-    /// La marge ne doit pas couper la page : si la place manque, la page retrecit quand la
-    /// marge s'ouvre et reprend sa taille quand elle se ferme (sauf si on a zoome entre-temps).
+    /// La marge et les infos ne doivent pas couper la page : si la place manque, la page retrecit
+    /// quand elles s'ouvrent et reprend sa taille quand elles se ferment (sauf si on a zoome entre-temps).
     pub fn faire_place(&mut self, ouverte: bool, largeur: f32, cx: &mut Context<Self>) {
-        if ouverte == self.vs.marge_ouverte || self.reprise.is_some() || self.zoom_en_attente || self.precedente.is_some() { return; }
+        let etat = (ouverte, self.infos);
+        if etat == self.vs.a_droite || self.reprise.is_some() || self.zoom_en_attente || self.precedente.is_some() { return; }
         let Some(v) = self.vue.clone().filter(|v| v.read(cx).is_loaded()) else { return };
-        self.vs.marge_ouverte = ouverte;
+        self.vs.a_droite = etat;
         let (zoom, rangee, suit) = { let v = v.read(cx); (v.zoom_factor(), v.largeur_rangee(), v.fits_width() || v.fits_page()) };
         // Un zoom ajuste a la fenetre suit deja la place disponible.
         if suit { self.vs.zoom_marge = None; return; }
-        if ouverte {
-            let place = largeur - 2. * self.marge() - L_TRANCHE - L_MARGE - 26.;
-            if rangee > place && place > 200. {
-                let z = zoom * place / rangee;
-                self.vs.zoom_marge = Some((zoom, z));
-                cx.defer(move |cx| v.update(cx, |v, cx| v.set_zoom(z, cx)));
-            }
-        } else if let Some((avant, _)) = self.vs.zoom_marge.take().filter(|z| (z.1 - zoom).abs() < 0.01) {
-            cx.defer(move |cx| v.update(cx, |v, cx| v.set_zoom(avant, cx)));
-        }
+        // Zoom choisi par l'utilisateur, avant que la page ne retrecisse.
+        let voulu = self.vs.zoom_marge.take().filter(|z| (z.1 - zoom).abs() < 0.01).map_or(zoom, |z| z.0);
+        let place = largeur - 2. * self.marge() - L_TRANCHE - 26.;
+        let z = zoom_place(voulu, rangee * voulu / zoom.max(0.01), place, ouverte, self.infos);
+        if z < voulu { self.vs.zoom_marge = Some((voulu, z)); }
+        if (z - zoom).abs() > 0.001 { cx.defer(move |cx| v.update(cx, |v, cx| v.set_zoom(z, cx))); }
     }
     pub fn marge_notes(&mut self, t: f32, p: Pal, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
         let v = self.vue.clone()?;
@@ -1084,9 +1084,29 @@ fn ligne_du_plan(pages: impl Iterator<Item = Option<usize>>, page: usize) -> Opt
     pages.enumerate().filter_map(|(i, p)| p.filter(|p| *p <= page).map(|p| (p, i))).max().map(|(_, i)| i)
 }
 
+/// Zoom qui garde la rangee entiere (50 % au moins, comme le lecteur). `place` : largeur libre, infos deja retirees.
+fn zoom_place(voulu: f32, rangee: f32, place: f32, marge: bool, infos: bool) -> f32 {
+    // Page deja plus large que la fenetre sans les infos : c'est un choix, on n'y touche pas.
+    let choisi = infos && !marge && rangee > place + L_INFOS;
+    let place = if marge { place - L_MARGE } else { place };
+    if (marge || infos) && !choisi && rangee > place && place > 200. { (voulu * place / rangee).max(0.5).min(voulu) } else { voulu }
+}
+
 #[cfg(test)]
 mod essais {
     use super::*;
+    #[test]
+    fn la_page_reste_entiere_a_cote_des_infos() {
+        // Rien a droite : le zoom choisi.
+        assert_eq!(zoom_place(1., 800., 900., false, false), 1.);
+        // Infos ouvertes : la page rentre juste, ou ne change pas si elle avait la place.
+        assert_eq!(zoom_place(1., 800., 600., false, true), 0.75);
+        assert_eq!(zoom_place(1., 500., 600., false, true), 1.);
+        // Page volontairement tres agrandie : on n'y touche pas.
+        assert_eq!(zoom_place(3., 2400., 600., false, true), 3.);
+        // Commentaires a droite.
+        assert_eq!(zoom_place(1., 800., 400. + L_MARGE, true, false), 0.5);
+    }
     #[test]
     fn le_plan_suit_la_page() {
         let plan = [Some(4), None, Some(300), Some(16), Some(16), Some(23), Some(40)];
