@@ -1,6 +1,8 @@
 # Historique des versions
 
-## À venir
+## 0.1.0-rc.2 (à venir)
+
+L'essentiel : des onglets, un affichage au choix, des notes dans la marge, l'impression, les formulaires, le dessin et la signature, le rangement des pages et la comparaison de deux documents. Vos données de la version précédente sont gardées.
 
 - Onglets, comme Quiet : chaque PDF a le sien, avec déplacement à la souris, clic du milieu, Ctrl+W, Ctrl+Tab et Ctrl+Maj+Tab. Ouvrir plusieurs fichiers ouvre plusieurs onglets.
 - Barre du haut refaite : les onglets et les boutons de la fenêtre, puis le dossier, le document et ses outils sur une seconde ligne, qui s'allège quand la fenêtre est étroite.

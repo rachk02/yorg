@@ -12,7 +12,7 @@ Les captures de ce dépôt montrent des fichiers de test.
 
 ## Pourquoi Yorg
 
-- **Léger.** L'accueil est un programme Win32 pur (GDI et GDI+) : environ 1 à 4 Mo de mémoire mesurés sur le PC de l'auteur. Le lecteur en attente occupe environ 2 Mo.
+- **Léger.** L'accueil est un programme Win32 pur (GDI et GDI+) : environ 1 à 6 Mo de mémoire mesurés sur le PC de l'auteur. Le lecteur en attente occupe environ 2 Mo.
 - **Instantané.** L'accueil lance le lecteur caché, déjà prêt : l'ouverture d'un PDF n'attend pas le démarrage du lecteur.
 - **Une seule fenêtre.** Relancer Yorg ou ouvrir un PDF depuis l'Explorateur ramène la fenêtre existante.
 - **Mémoire sous contrôle.** Un plafond de mémoire réglable dans les paramètres.
@@ -44,13 +44,19 @@ Sélection de texte avec une barre d'actions : copier, copier avec la référenc
 
 Un stylo, des flèches, des cadres, du texte et votre signature se posent sur la page, se déplacent et se retirent. La signature se trace à la souris ou vient d'une photo, dont le papier est effacé ; elle reste sur le PC. C'est une image de votre signature, pas une signature électronique certifiée.
 
+[![Un contrat fictif avec un cadre, une flèche, un texte et une signature](docs/captures/dessiner.png)](docs/captures/dessiner.png)
+
 ### Comparer
 
 Deux documents, ou deux endroits du même, s'affichent côte à côte. Leur défilement peut être lié, avec l'écart de votre choix.
 
+[![Deux versions d'un contrat fictif, côte à côte](docs/captures/comparer.png)](docs/captures/comparer.png)
+
 ### Remplir et ranger
 
 Un formulaire PDF se remplit dans la page : texte, cases, choix et listes. « Ranger les pages » (Ctrl+Maj+P) les montre toutes : on les glisse, on les tourne, on en retire ou on en extrait, et on y ajoute un autre PDF. Dans les deux cas, l'original reste intact et le résultat va dans une copie.
+
+[![Rangement des pages : toutes les pages du document en miniatures](docs/captures/ranger.png)](docs/captures/ranger.png)
 
 ### Connaître le document
 
@@ -138,17 +144,17 @@ Mesures faites dans le Gestionnaire des tâches, sur le PC de l'auteur. Elles ne
 
 | Situation | Mémoire |
 | --- | --- |
-| Accueil | environ 1 à 4 Mo |
+| Accueil | environ 1 à 6 Mo |
 | Lecteur en attente | environ 2 Mo |
 | PDF de 150 pages, plafond de 44 Mo | pic de 38,7 Mo |
 | PDF de 500 pages, plafond de 44 Mo | pic de 38,4 Mo |
 
-Taille des exécutables : `Yorg.exe` 768 000 octets, `visualiseur.exe` 17 150 976 octets.
+Taille des exécutables : `Yorg.exe` 1 014 784 octets, `visualiseur.exe` 19 990 528 octets.
 
 ## Où sont vos fichiers
 
 - Vos PDF restent là où ils sont : Yorg ne les copie pas et ne les déplace pas.
-- La bibliothèque, les positions de lecture, les rubans, les surlignages et commentaires (dossier \`surlignages\`), les couvertures (dossier \`couvertures\`), les fiches des livres (dossier \`fiches\`) et les réglages sont dans `%APPDATA%\LecteurPDF`.
+- La bibliothèque, les positions de lecture, les rubans et les réglages sont dans `%APPDATA%\LecteurPDF`, avec un dossier par sujet : `surlignages` (surlignages et commentaires), `dessins`, `signatures`, `reponses` (formulaires), `couvertures` et `fiches`.
 - Retirer un document de la bibliothèque ne supprime jamais le fichier.
 
 ## Confidentialité
