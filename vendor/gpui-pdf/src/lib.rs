@@ -776,6 +776,25 @@ pub fn xmp_et_langue(doc: &Document) -> (Option<String>, Option<String>) {
     (xmp, c.get::<Texte>("Lang").and_then(|l| texte_pdf(l.as_bytes())))
 }
 
+/// Ajout lecteur-pdf : le document a-t-il des champs de formulaire ?
+pub fn a_un_formulaire(doc: &Document) -> bool {
+    use hayro::hayro_syntax::object::Dict;
+    let xref = doc.xref();
+    xref.get::<Dict>(xref.root_id()).and_then(|c| c.get::<Dict>("AcroForm")).is_some()
+}
+
+/// Ajout lecteur-pdf : endroit de la page ou l'application pose un champ a remplir.
+#[derive(Clone)]
+pub struct Zone {
+    pub page: usize,
+    /// x, y, largeur, hauteur en fractions de la page, depuis le haut a gauche.
+    pub cadre: [f32; 4],
+    /// Taille du texte, en points.
+    pub corps: f32,
+    /// Champ ou l'on ecrit (sinon, une case).
+    pub texte: bool,
+}
+
 /// Chaine de texte PDF : UTF-16 (avec BOM) ou PDFDocEncoding (proche du Latin-1).
 fn texte_pdf(b: &[u8]) -> Option<String> {
     let s = if b.len() >= 2 && b[0] == 0xfe && b[1] == 0xff {
@@ -905,6 +924,8 @@ pub enum PdfEvent {
     Ensemble,
     /// Ajout lecteur-pdf : clic sur le ruban d'une page.
     Ruban(usize),
+    /// Ajout lecteur-pdf : clic sur une zone de `set_zones`.
+    ZoneCliquee(usize),
     LockChanged,
     /// The file couldn't be read or parsed (see [`PdfView::load_error`]) —
     /// terminal for this view; the viewer shows the message in place of the
@@ -1041,6 +1062,9 @@ pub struct PdfView {
     /// Per-page clickable link annotations (internal page jumps + external URIs),
     /// extracted once on load. Overlaid as transparent click targets on each page.
     links: Vec<Vec<PdfLink>>,
+    /// Ajout lecteur-pdf : champs a remplir, et celui qu'on remplit avec sa vue.
+    zones: Vec<Zone>,
+    editeur: Option<(usize, gpui::AnyView)>,
     /// Form-field widgets (`forms` feature), enumerated on load from the
     /// original bytes. Overlaid like `links`; a click emits
     /// [`PdfEvent::FieldClicked`].
@@ -1222,6 +1246,8 @@ impl PdfView {
             auto_toc_fait: false,
             derniere_touche: None,
             links: Vec::new(),
+            zones: Vec::new(),
+            editeur: None,
             #[cfg(feature = "forms")]
             form_fields: Vec::new(),
             #[cfg(feature = "markup")]
@@ -1416,6 +1442,9 @@ impl PdfView {
     }
 
     pub fn est_protege(&self) -> bool { self.protege }
+    pub fn set_zones(&mut self, zones: Vec<Zone>, cx: &mut Context<Self>) { self.zones = zones; cx.notify(); }
+    /// Pose une vue dans une zone ; elle suit la page, le zoom et la rotation.
+    pub fn set_editeur(&mut self, e: Option<(usize, gpui::AnyView)>, cx: &mut Context<Self>) { self.editeur = e; cx.notify(); }
 
     /// Whether the most recent [`PdfView::unlock`] used a wrong password.
     pub fn unlock_failed(&self) -> bool {
@@ -3221,6 +3250,28 @@ impl Render for PdfView {
                     );
                 }
             }
+            // Ajout lecteur-pdf : champs a remplir, teintes pour qu'on les voie.
+            if !self.zones.is_empty() {
+                let points = if self.rotation % 2 == 1 { self.dims[i].1 } else { self.dims[i].0 };
+                let k = page_width / points.max(1.0);
+                for (zi, z) in self.zones.iter().enumerate().filter(|(_, z)| z.page == i) {
+                    let r = tourner_rect(NormRect { x: z.cadre[0], y: z.cadre[1], w: z.cadre[2], h: z.cadre[3] }, self.rotation);
+                    let base = div().id(("pdf-zone", zi)).absolute().left(px(r.x * page_width)).top(px(r.y * disp_h)).w(px(r.w * page_width));
+                    let bleu: Hsla = gpui::rgb(0x3a85f7).into();
+                    slot = slot.child(match &self.editeur {
+                        Some((e, vue)) if *e == zi => base.min_h(px(r.h * disp_h)).occlude().bg(gpui::white()).text_color(gpui::black()).rounded(px(2.0))
+                            .border_1().border_color(bleu).px(px(2.0 * k)).flex().flex_col().justify_center()
+                            .text_size(px(z.corps * k)).line_height(px(z.corps * k * 1.16)).cursor_text()
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .child(vue.clone()),
+                        _ => base.h(px(r.h * disp_h)).rounded(px(2.0)).bg(Hsla { a: if z.texte { 0.09 } else { 0.05 }, ..bleu })
+                            .map(|d| if z.texte { d.cursor_text() } else { d.cursor_pointer() })
+                            .hover(move |h| h.bg(Hsla { a: 0.2, ..bleu }))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(move |_, _, _, cx| cx.emit(PdfEvent::ZoneCliquee(zi)))),
+                    });
+                }
+            }
             // Form-field widgets (forms): transparent click targets like links,
             // with a faint hover so a fillable field reads as interactive. A
             // click emits FieldClicked with the widget's live window bounds —
@@ -3560,6 +3611,8 @@ impl Render for PdfView {
                 }),
             )
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _window, cx| {
+                // Une saisie dans la page garde toutes ses touches.
+                if this.editeur.is_some() { return; }
                 let key = ev.keystroke.key.as_str();
                 this.derniere_touche = Some((key.to_string(), std::time::Instant::now()));
                 // Alt+Gauche / Alt+Droite : revenir / repartir apres un saut.

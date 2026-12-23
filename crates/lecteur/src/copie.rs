@@ -21,16 +21,16 @@ pub struct Marque {
 pub const PROTEGE: &str = "Ce PDF est protégé : il n'autorise pas l'ajout d'annotations.";
 
 /// Texte PDF : UTF-16, pour garder les accents et les symboles.
-fn texte(s: &str) -> Object {
+pub fn texte(s: &str) -> Object {
     let mut v = vec![0xfe, 0xff];
     v.extend(s.encode_utf16().flat_map(u16::to_be_bytes));
     Object::String(v, StringFormat::Hexadecimal)
 }
-fn suivre<'a>(doc: &'a Document, o: &'a Object) -> Option<&'a Object> {
+pub fn suivre<'a>(doc: &'a Document, o: &'a Object) -> Option<&'a Object> {
     doc.dereference(o).ok().map(|(_, o)| o)
 }
 /// Valeur d'une page, ou heritee des noeuds au-dessus d'elle.
-fn herite<'a>(doc: &'a Document, page: ObjectId, cle: &[u8]) -> Option<&'a Object> {
+pub fn herite<'a>(doc: &'a Document, page: ObjectId, cle: &[u8]) -> Option<&'a Object> {
     let mut d = doc.get_dictionary(page).ok()?;
     for _ in 0..64 {
         if let Some(v) = d.get(cle).ok().and_then(|o| suivre(doc, o)) { return Some(v); }
@@ -45,9 +45,9 @@ fn boite(doc: &Document, page: ObjectId, cle: &[u8]) -> Option<[f32; 4]> {
 }
 
 /// Cadre visible d'une page et sa rotation, pour passer de l'ecran aux coordonnees du PDF.
-struct Repere { b: [f32; 4], tours: i64 }
+pub struct Repere { b: [f32; 4], tours: i64 }
 impl Repere {
-    fn de(doc: &Document, page: ObjectId) -> Self {
+    pub fn de(doc: &Document, page: ObjectId) -> Self {
         let m = boite(doc, page, b"MediaBox").unwrap_or([0., 0., 612., 792.]);
         let c = boite(doc, page, b"CropBox").unwrap_or(m);
         let i = [m[0].max(c[0]), m[1].max(c[1]), m[2].min(c[2]), m[3].min(c[3])];
@@ -64,6 +64,11 @@ impl Repere {
             _ => (u * l, (1. - v) * h),
         };
         (self.b[0] + x, self.b[1] + y)
+    }
+    /// L'inverse : un point du PDF en fractions de la page vue.
+    pub fn vu(&self, x: f32, y: f32) -> (f32, f32) {
+        let (x, y) = ((x - self.b[0]) / (self.b[2] - self.b[0]).max(1.), (y - self.b[1]) / (self.b[3] - self.b[1]).max(1.));
+        match self.tours { 1 => (y, x), 2 => (1. - x, y), 3 => (1. - y, 1. - x), _ => (x, 1. - y) }
     }
     /// Coins haut gauche, haut droit, bas gauche, bas droit : l'ordre attendu par les lecteurs.
     fn coins(&self, [x, y, l, h]: [f32; 4]) -> [(f32, f32); 4] {

@@ -15,13 +15,17 @@ use gpui_pdf::{PdfStyle, PdfView};
 
 mod champ;
 mod copie;
+mod formulaire;
 mod imprimer;
 mod maison;
+mod pages;
+mod rangement;
+mod reponses;
 mod section;
 mod vues;
 use section::Section;
 
-actions!(lecteur, [Ouvrir, BasculerBarre, Fermer, Quitter, PleinEcran, Aide, OuvrirReglages, BasculerSignet, ModeZen, AjouterDossier, BasculerInfos, OngletSuivant, OngletPrecedent, CopieAnnotee, BasculerNotes, Accueil, Imprimer]);
+actions!(lecteur, [Ouvrir, BasculerBarre, Fermer, Quitter, PleinEcran, Aide, OuvrirReglages, BasculerSignet, ModeZen, AjouterDossier, BasculerInfos, OngletSuivant, OngletPrecedent, CopieAnnotee, BasculerNotes, Accueil, Imprimer, RangerPages]);
 
 const POLICE: &str = "Segoe UI";
 const MAX_RECENTS: usize = 12;
@@ -43,7 +47,7 @@ macro_rules! icones {
         }
     };
 }
-icones!("accueil", "modifier", "imprimer", "cadenas", "aff-deux", "aff-ensemble", "aff-livre", "aff-page", "ajouter", "apparence", "barre", "bas", "chevron-b", "chevron-d", "citation", "clavier", "coche", "commentaire", "copier", "croix", "dossier-plus", "dossier", "droite", "entiere", "fen-fermer", "fen-max", "fen-min", "fen-rest", "fichier-plus", "fichier", "gauche", "general", "haut", "info", "largeur", "lecture", "marge", "memoire", "menu", "moins", "palette", "plus", "recherche", "reglages", "retour", "rotation-d", "rotation-g", "ruban", "sommaire", "supprimer", "traduire", "web", "zen");
+icones!("accueil", "annuler", "modifier", "imprimer", "cadenas", "aff-deux", "aff-ensemble", "aff-livre", "aff-page", "ajouter", "apparence", "barre", "bas", "chevron-b", "chevron-d", "citation", "clavier", "coche", "commentaire", "copier", "croix", "dossier-plus", "dossier", "droite", "entiere", "fen-fermer", "fen-max", "fen-min", "fen-rest", "fichier-plus", "fichier", "gauche", "general", "haut", "info", "largeur", "lecture", "marge", "memoire", "menu", "moins", "palette", "plus", "recherche", "reglages", "retour", "rotation-d", "rotation-g", "ruban", "sommaire", "supprimer", "traduire", "web", "zen");
 
 impl AssetSource for Icones {
     fn load(&self, chemin: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
@@ -731,6 +735,8 @@ struct Lecteur {
     vs: vues::Vues,
     /// Bibliotheque affichee par-dessus la lecture.
     maison: maison::Maison,
+    rangement: rangement::Rangement,
+    reponses: reponses::Reponses,
     /// Rotation retenue pour ce document, a remettre une fois charge.
     rotation: u8,
     /// Mode lecture : barre laterale montree par-dessus (bord gauche ou Ctrl+B).
@@ -816,7 +822,7 @@ impl Lecteur {
         if VEILLE_PID.load(Ordering::Relaxed) != 0 {
             let moi = cx.entity().downgrade();
             window.on_window_should_close(cx, move |window, cx| {
-                let _ = moi.update(cx, |this, _| this.ecrire_fenetre(window, 0));
+                if moi.update(cx, |this, cx| { this.ecrire_fenetre(window, 0); this.rangement_retient(cx) }).unwrap_or(false) { return false; }
                 cx.quit();
                 false
             });
@@ -825,7 +831,7 @@ impl Lecteur {
         let mut this = Self {
             focus, sombre, vue: None, courant: None, onglets: Onglets::default(), defil_onglets: gpui::ScrollHandle::new(), recents: lire_recents(),
             biblio: Bibliotheque::lire(&dossier_donnees()), infos: false, infos_doc: None, fiche: None, surlignages: Vec::new(),
-            vs: vues::Vues::default(), maison: maison::Maison::default(), rotation: 0, gauche_zen: false, fermeture: 0, a_vider: false, couverture_faite: false,
+            vs: vues::Vues::default(), maison: maison::Maison::default(), rangement: Default::default(), reponses: Default::default(), rotation: 0, gauche_zen: false, fermeture: 0, a_vider: false, couverture_faite: false,
             barre, aide: false, plein_ecran: false, coquille, liberation: None, reduction: None,
             reglages, systeme_sombre, panneau_reglages: reglages_ouverts, mode_reglages: reglages_ouverts, grain: None,
             glisse: None, bornes_curseurs: Rc::default(), rubrique: 0, zoom_en_attente: false, dernier_etat: None, precedente: None, bascule_t: None,
@@ -1003,7 +1009,9 @@ impl Lecteur {
                 .on_click(cx.listener(|this, _, window, cx| { this.menu = false; window.toggle_fullscreen(); this.refocaliser(window, cx); cx.notify(); })))
             .child(ligne("m-imprimer", "i/imprimer.svg", "Imprimer", "Ctrl+P", false)
                 .on_click(cx.listener(|this, _, window, cx| { this.menu = false; cx.notify(); this.imprimer(window, cx); })))
-            .child(ligne("m-copie", "i/fichier-plus.svg", "Copie avec les notes", "Ctrl+Maj+S", false)
+            .child(ligne("m-ranger", "i/aff-ensemble.svg", "Ranger les pages", "Ctrl+Maj+P", false)
+                .on_click(cx.listener(|this, _, window, cx| this.ouvrir_rangement(window, cx))))
+            .child(ligne("m-copie", "i/fichier-plus.svg", "Enregistrer une copie", "Ctrl+S", false)
                 .on_click(cx.listener(|this, _, window, cx| { this.menu = false; this.enregistrer_copie(window, cx); })))
             .child(trait_())
             .child(ligne("m-aide", "i/clavier.svg", "Raccourcis clavier", "F1", false)
@@ -1019,6 +1027,7 @@ impl Lecteur {
     }
 
     fn ouvrir_reglages(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.rangement_retient(cx) { return; }
         self.maison.ouverte = false;
         self.panneau_reglages = true;
         self.aide = false;
@@ -1027,7 +1036,7 @@ impl Lecteur {
     }
     /// Affiche un document : son onglet s'il est deja ouvert, sinon un nouvel onglet.
     fn ouvrir_chemin(&mut self, chemin: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        if !chemin.is_file() { return; }
+        if !chemin.is_file() || self.rangement_retient(cx) { return; }
         self.maison.ouverte = false;
         let nouvel_onglet = self.onglets.position(&chemin).is_none();
         let i = self.onglets.ouvrir(&chemin);
@@ -1147,6 +1156,7 @@ impl Lecteur {
             if e.as_ref().is_some_and(|e| e.charge) && !this.couverture_faite {
                 this.couverture_faite = true;
                 this.produire_couverture(cx);
+                this.chercher_formulaire(cx);
                 this.chercher_titres(cx);
                 // Document ouvert avec le plan deja affiche : ses titres sont cherches aussi.
                 if this.barre && this.vs.cote == vues::PLAN { this.montrer_panneau(vues::PLAN, cx); }
@@ -1166,6 +1176,7 @@ impl Lecteur {
             gpui_pdf::PdfEvent::Commenter(p, x, y) if *p != usize::MAX => this.commenter_ici(*p, *x, *y, window, cx),
             gpui_pdf::PdfEvent::Commenter(..) => { this.vs.pose = false; cx.notify(); }
             gpui_pdf::PdfEvent::Ensemble if !this.vs.ensemble => this.basculer_ensemble(window, cx),
+            gpui_pdf::PdfEvent::ZoneCliquee(i) => this.cliquer_zone(*i, window, cx),
             gpui_pdf::PdfEvent::LockChanged => this.verrou_change(window, cx),
             _ => {}
         }));
@@ -1221,6 +1232,7 @@ impl Lecteur {
 
     /// Ferme un onglet ; le dernier laisse la place a la bibliotheque.
     fn fermer_onglet(&mut self, chemin: &PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        if self.rangement_retient(cx) { return; }
         if let Some(k) = self.onglets.position(chemin).filter(|_| self.reglages.animations && self.onglets.liste().len() > 1) {
             self.sortants.push((k, self.onglets.titres()[k].clone().into(), std::time::Instant::now()));
         }
@@ -2597,6 +2609,8 @@ impl Render for Lecteur {
         let t_maison = anime("maison", oui(self.maison.ouverte && self.vue.is_some()), 240);
         let cachee = VEILLE_PID.load(Ordering::Relaxed) != 0 && !PRINCIPALE_VISIBLE.load(Ordering::Relaxed);
         if t_maison == 0. && !self.maison.ouverte && (self.vue.is_some() || cachee) { self.oublier_maison(window, cx); }
+        let t_ranger = anime("rangement", oui(self.rangement.ouvert && self.vue.is_some()), 220);
+        if t_ranger == 0. && !self.rangement.ouvert { self.oublier_rangement(window, cx); }
         let t_marge = self.marge_visible(l_carte);
         // `t_marge` avance depuis zero : la page s'ajuste des le depart, en meme temps.
         self.faire_place(t_marge > self.t_marge || (t_marge >= 1. && self.t_marge >= 1.), l_carte, cx);
@@ -2634,7 +2648,7 @@ impl Render for Lecteur {
             }))
             .on_action(cx.listener(|this, _: &OngletSuivant, window, cx| this.changer_onglet(1, window, cx)))
             .on_action(cx.listener(|this, _: &OngletPrecedent, window, cx| this.changer_onglet(-1, window, cx)))
-            .on_action(|_: &Quitter, _, cx| cx.quit())
+            .on_action(cx.listener(|this, _: &Quitter, _, cx| if !this.rangement_retient(cx) { cx.quit() }))
             .on_action(|_: &PleinEcran, window, _| window.toggle_fullscreen())
             .on_action(cx.listener(|this, _: &Aide, window, cx| {
                 this.aide = !this.aide;
@@ -2647,7 +2661,10 @@ impl Render for Lecteur {
             .on_action(cx.listener(|this, _: &Imprimer, window, cx| this.imprimer(window, cx)))
             .on_action(cx.listener(|this, _: &Accueil, window, cx| this.basculer_maison(window, cx)))
             .on_action(cx.listener(|this, _: &BasculerNotes, _, cx| this.basculer_notes(cx)))
-            .on_action(cx.listener(|this, _: &CopieAnnotee, window, cx| this.enregistrer_copie(window, cx)))
+            .on_action(cx.listener(|this, _: &CopieAnnotee, window, cx| {
+                if this.rangement.ouvert { this.sauver_pages(false, window, cx) } else { this.enregistrer_copie(window, cx) }
+            }))
+            .on_action(cx.listener(|this, _: &RangerPages, window, cx| this.ouvrir_rangement(window, cx)))
             .on_action(cx.listener(|this, _: &AjouterDossier, window, cx| this.demander_dossier(window, cx)))
             .on_action(cx.listener(|this, _: &BasculerInfos, window, cx| this.basculer_infos(window, cx)))
             .on_action(cx.listener(|this, _: &ModeZen, window, cx| this.basculer_zen(window, cx)))
@@ -2664,6 +2681,11 @@ impl Render for Lecteur {
                 if this.panneau_reglages { this.fermer_reglages(window, cx) } else { this.ouvrir_reglages(window, cx) }
             }))
             .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, window, cx| {
+                if this.touche_rangement(e, window, cx) { cx.stop_propagation(); return; }
+                if this.reponses.edite.is_some() && matches!(e.keystroke.key.as_str(), "escape" | "tab") {
+                    if e.keystroke.key == "tab" { this.champ_suivant(e.keystroke.modifiers.shift, window, cx) } else { this.fermer_saisie(true, window, cx) }
+                    return;
+                }
                 if e.keystroke.key == "escape" && this.maison.ouverte && !this.aide {
                     this.fermer_maison(window, cx);
                     return;
@@ -2693,6 +2715,8 @@ impl Render for Lecteur {
                 if this.glisse.take().is_some() { ecrire_reglages(&this.reglages); Self::diffuser_reglages(cx); }
             }))
             .on_drop(cx.listener(|this, chemins: &ExternalPaths, window, cx| {
+                // Pendant le rangement, un PDF depose rejoint les pages.
+                if this.rangement.ouvert { return this.ajouter_fichiers(chemins.paths().to_vec(), window, cx); }
                 this.recevoir_chemins(chemins.paths().to_vec(), true, window, cx);
             }))
             .size_full().flex().flex_row().relative()
@@ -2718,6 +2742,7 @@ impl Render for Lecteur {
                 let hauteur = HAUT + HAUT_OUTILS * self.outils_visibles();
                 let t_barre = anime("barre-zen", oui(zen && self.barre_zen), 180);
                 let voile = (t_maison > 0. && self.vue.is_some()).then(|| self.voile_maison(t_maison, largeur, h_carte, p, window, cx));
+                let ranger = (t_ranger > 0. && self.vue.is_some()).then(|| self.vue_rangement(t_ranger, largeur, p, window, cx));
                 let barre_haut = (tz < 1.).then(|| self.barre_haut(p, maximisee, r, largeur, cx).into_any_element());
                 div()
                     .relative().flex_1().min_w_0().h_full().flex().flex_col()
@@ -2744,6 +2769,7 @@ impl Render for Lecteur {
                                                 .child(div().flex_1().min_w_0().h_full().child(contenu))
                                                 .children(notes).children(tranche))
                                             .children(ensemble)
+                                            .children(self.bandeau_formulaire(p, cx))
                                             .children(page.map(|pg| div().absolute().inset_0().bg(p.contenu).opacity(t_reglages)
                                                 .child(div().size_full().pt(px((1. - t_reglages) * 10.)).opacity(apparait(&format!("rubrique-page-{}", self.rubrique), 180)).child(pg)))))
                                         .children(infos.map(|i| div().flex_none().h_full().w(px(330. * t_infos)).overflow_hidden().opacity(t_infos).flex().child(i)))),
@@ -2756,6 +2782,8 @@ impl Render for Lecteur {
                                     .child(self.barre_haut(p, maximisee, 0., largeur, cx)),
                             ))
                             // La bibliotheque couvre le document, jamais les onglets.
+                            .children(ranger.map(|v| div().absolute().top(px(HAUT * (1. - tz))).left_0().right_0().bottom_0()
+                                .rounded_b(px(r)).overflow_hidden().child(v)))
                             .children(voile.map(|v| div().absolute().top(px(HAUT * (1. - tz))).left_0().right_0().bottom_0()
                                 .rounded_b(px(r)).overflow_hidden().child(v))),
                     )
@@ -2820,6 +2848,8 @@ fn main() {
             KeyBinding::new("ctrl-shift-m", BasculerNotes, None),
             KeyBinding::new("alt-home", Accueil, None),
             KeyBinding::new("ctrl-p", Imprimer, None),
+            KeyBinding::new("ctrl-shift-p", RangerPages, None),
+            KeyBinding::new("ctrl-s", CopieAnnotee, None),
             KeyBinding::new("ctrl-shift-l", ModeZen, None),
         ]);
         let bornes = match args.bornes {

@@ -40,6 +40,10 @@ Un PDF protégé demande son mot de passe, que Yorg ne garde pas. L'impression (
 
 Sélection de texte avec une barre d'actions : copier, copier avec la référence, surligner en 4 couleurs, rechercher, recherche web, traduire. Les commentaires s'écrivent sur place, dans une bande sous le passage, ou se posent n'importe où dans la page ; ils reviennent au survol. Un ruban en haut de la page la marque. Tout est gardé par document, à côté du PDF qui n'est pas modifié, et se copie en Markdown. Un bouton les affiche tous à droite de la page. Pour les partager, « Copie avec les notes » (Ctrl+Maj+S) écrit une copie du PDF que les autres lecteurs affichent avec ses surlignages et ses commentaires. Historique de navigation (Alt+Gauche, Alt+Droite).
 
+### Remplir et ranger
+
+Un formulaire PDF se remplit dans la page : texte, cases, choix et listes. « Ranger les pages » (Ctrl+Maj+P) les montre toutes : on les glisse, on les tourne, on en retire ou on en extrait, et on y ajoute un autre PDF. Dans les deux cas, l'original reste intact et le résultat va dans une copie.
+
 ### Connaître le document
 
 Le panneau d'infos (Ctrl+I) réunit la fiche du livre et la progression. Titre, auteur, éditeur, année, ISBN et langue sont lus dans le PDF, jamais cherchés en ligne ; ce qui est déduit du texte est indiqué comme tel.
@@ -67,7 +71,8 @@ F1 affiche la liste dans l'application.
 | Ctrl+W | Fermer l'onglet (le dernier ramène à la bibliothèque) |
 | Alt+Origine | Bibliothèque par-dessus la lecture |
 | Ctrl+P | Imprimer |
-| Ctrl+Maj+S | Enregistrer une copie avec les notes |
+| Ctrl+S | Enregistrer une copie avec les notes et les réponses |
+| Ctrl+Maj+P | Ranger les pages |
 | Ctrl+Tab, Ctrl+Maj+Tab | Onglet suivant ou précédent |
 | Ctrl+B | Afficher ou masquer la barre latérale |
 | F11 | Plein écran |
@@ -193,7 +198,7 @@ Le détail des versions est dans [CHANGELOG.md](CHANGELOG.md).
 ## Ce que Yorg ne fera pas
 
 - Pas de compte ni de synchronisation entre appareils.
-- Pas d'édition de PDF ni de signature.
+- Pas de modification du texte d'un PDF ni de signature.
 - Pas de lecture à voix haute.
 - Pas d'autre système que Windows pour l'instant.
 

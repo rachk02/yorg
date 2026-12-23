@@ -90,6 +90,7 @@ impl Lecteur {
         self.vs.plan_vu.set(None);
         self.vs.plan_clic = None;
         self.vs.mdp = None;
+        self.oublier_reponses(cx);
         self.vs.marge_ouverte = false;
         self.vs.survole = None;
         self.vs.zoom_marge = None;
@@ -393,6 +394,7 @@ impl Lecteur {
                 EvtChamp::Valide => this.deverrouiller(cx),
                 EvtChamp::Quitte => this.refocaliser(window, cx),
                 EvtChamp::Change => cx.notify(),
+                EvtChamp::Suivant(_) => {}
             });
             let f = champ.focus_handle(cx);
             window.defer(cx, move |window, cx| window.focus(&f, cx));
@@ -471,22 +473,23 @@ impl Lecteur {
     /// n'est jamais modifie.
     pub fn enregistrer_copie(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(source) = self.courant.clone().filter(|_| self.vue.is_some()) else { return };
-        if self.surlignages.is_empty() && self.signets.is_empty() {
-            self.avertir("Ce document n'a pas encore de surlignage, de commentaire ni de ruban.", None, cx);
+        let reponses = self.reponses.a_ecrire();
+        if self.surlignages.is_empty() && self.signets.is_empty() && reponses.is_empty() {
+            self.avertir("Rien à ajouter à une copie : pas encore de note, de ruban ni de réponse dans ce document.", None, cx);
             return;
         }
         let rubans: Vec<(usize, String)> = self.signets.iter().map(|&p| (p, self.titre_ruban(p, cx).to_string())).collect();
         let notes = self.surlignages.clone();
         let nom = source.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let dossier = source.parent().map(|d| d.to_path_buf()).unwrap_or_default();
-        let choix = cx.prompt_for_new_path(&dossier, Some(&format!("{nom} (avec notes).pdf")));
+        let choix = cx.prompt_for_new_path(&dossier, Some(&format!("{nom} ({}).pdf", if notes.is_empty() && rubans.is_empty() { "rempli" } else { "avec notes" })));
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(mut cible))) = choix.await else { return };
             if !est_pdf(&cible) { let mut n = cible.into_os_string(); n.push(".pdf"); cible = n.into(); }
             let f = cible.clone();
-            let r = cx.background_executor().spawn(async move { ecrire_copie(&source, &f, notes, rubans) }).await;
+            let r = cx.background_executor().spawn(async move { ecrire_copie(&source, &f, notes, rubans, reponses) }).await;
             let _ = this.update(cx, |this, cx| match r {
-                Ok(0) => this.avertir("Copie enregistrée avec vos notes.", Some(cible), cx),
+                Ok(0) => this.avertir("Copie enregistrée.", Some(cible), cx),
                 Ok(n) => this.avertir(format!("Copie enregistrée, mais {n} surlignage{} n'a pas été retrouvé dans le texte.", if n > 1 { "s" } else { "" }), Some(cible), cx),
                 Err(e) => this.avertir(e, None, cx),
             });
@@ -692,7 +695,7 @@ impl Lecteur {
                 this.garder_surlignages();
                 cx.notify();
             }
-            EvtChamp::Quitte | EvtChamp::Valide => this.refocaliser(window, cx),
+            EvtChamp::Quitte | EvtChamp::Valide | EvtChamp::Suivant(_) => this.refocaliser(window, cx),
         });
         let f = champ.focus_handle(cx);
         let b = cx.on_blur(&f, window, move |this, _, cx| this.finir_commentaire(id, cx));
@@ -998,10 +1001,11 @@ impl Lecteur {
 
 /// Ecrit la copie annotee ; renvoie le nombre de passages introuvables. Le fichier n'apparait
 /// a sa place qu'une fois complet et relu.
-fn ecrire_copie(source: &std::path::Path, cible: &std::path::Path, notes: Vec<Surlignage>, rubans: Vec<(usize, String)>) -> Result<usize, String> {
+fn ecrire_copie(source: &std::path::Path, cible: &std::path::Path, notes: Vec<Surlignage>, rubans: Vec<(usize, String)>, reponses: Vec<(String, String)>) -> Result<usize, String> {
     let meme = |a: &std::path::Path, b: &std::path::Path| matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b);
     if meme(source, cible) { return Err("Choisissez un autre nom : l'original n'est jamais remplacé.".into()); }
-    let octets = fs::read(source).map_err(|e| format!("Le PDF n'a pas pu être lu ({e})."))?;
+    let mut octets = fs::read(source).map_err(|e| format!("Le PDF n'a pas pu être lu ({e})."))?;
+    if !reponses.is_empty() { octets = formulaire::remplir(&octets, &reponses, false)?; }
     let doc = gpui_pdf::parse(Arc::new(octets.clone())).map_err(|e| match e {
         gpui_pdf::LoadError::Locked => copie::PROTEGE.to_string(),
         gpui_pdf::LoadError::Other(_) => "Ce PDF n'a pas pu être relu pour en faire une copie.".to_string(),
@@ -1021,17 +1025,21 @@ fn ecrire_copie(source: &std::path::Path, cible: &std::path::Path, notes: Vec<Su
         let couleur = PdfView::COULEURS_SURLIGNAGE.iter().find(|c| c.0 == s.couleur).map_or(0xf5c518, |c| c.1);
         Some(copie::Marque { id: s.id, page: s.page, couleur, rects, note: s.note, libre })
     }).collect();
-    let sortie = copie::copie_annotee(octets, &marques, &rubans, &copie::maintenant())?;
+    let sortie = if marques.is_empty() && rubans.is_empty() { octets } else { copie::copie_annotee(octets, &marques, &rubans, &copie::maintenant())? };
     let sortie = Arc::new(sortie);
     // Relue avant d'etre posee : une copie abimee ne doit jamais remplacer un bon fichier.
     if gpui_pdf::parse(sortie.clone()).ok().map(|d| gpui_pdf::page_dims(&d).len()) != Some(pages.len()) {
         return Err("La copie n'a pas pu être vérifiée ; rien n'a été enregistré.".into());
     }
-    let ecrit = |e: std::io::Error| format!("La copie n'a pas pu être enregistrée ({e}).");
-    let provisoire = cible.with_extension("pdf.partiel");
-    fs::write(&provisoire, sortie.as_slice()).map_err(ecrit)?;
-    fs::rename(&provisoire, cible).map_err(|e| { let _ = fs::remove_file(&provisoire); ecrit(e) })?;
+    poser_fichier(cible, &sortie)?;
     Ok(perdus)
+}
+/// Ecrit a cote puis renomme : un arret en route ne laisse jamais un fichier a moitie ecrit.
+pub fn poser_fichier(cible: &std::path::Path, octets: &[u8]) -> Result<(), String> {
+    let ecrit = |e: std::io::Error| format!("Le fichier n'a pas pu être enregistré ({e}).");
+    let provisoire = cible.with_extension("pdf.partiel");
+    fs::write(&provisoire, octets).map_err(ecrit)?;
+    fs::rename(&provisoire, cible).map_err(|e| { let _ = fs::remove_file(&provisoire); ecrit(e) })
 }
 
 pub fn h_ruban() -> Hsla { h(RUBAN) }

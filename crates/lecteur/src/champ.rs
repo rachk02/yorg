@@ -17,6 +17,8 @@ pub enum EvtChamp {
     Quitte,
     /// Entree, dans un champ d'une ligne.
     Valide,
+    /// Tab, ou Maj+Tab (vrai).
+    Suivant(bool),
 }
 
 pub struct Champ {
@@ -37,6 +39,8 @@ pub struct Champ {
     secret: bool,
     /// Une seule ligne : Entree valide.
     ligne: bool,
+    /// Nombre de caracteres accepte.
+    max: Option<usize>,
 }
 
 impl EventEmitter<EvtChamp> for Champ {}
@@ -84,10 +88,11 @@ impl Champ {
         let n = texte.len();
         Self {
             focus: cx.focus_handle(), texte, sel: n..n, inverse: false, marque: None, invite: invite.into(), pale, accent,
-            lignes: Vec::new(), bornes: Bounds::default(), hl: px(18.), glisse: false, secret: false, ligne: false,
+            lignes: Vec::new(), bornes: Bounds::default(), hl: px(18.), glisse: false, secret: false, ligne: false, max: None,
         }
     }
     pub fn secret(mut self) -> Self { self.secret = true; self.une_ligne() }
+    pub fn au_plus(mut self, max: Option<usize>) -> Self { self.max = max; self }
     pub fn une_ligne(mut self) -> Self { self.ligne = true; self }
     pub fn vider(&mut self, cx: &mut Context<Self>) { self.texte.clear(); self.aller(0, false, cx); }
     /// Place dans le texte affiche : un mot de passe montre un point par caractere.
@@ -111,7 +116,12 @@ impl Champ {
         cx.notify();
     }
     fn remplacer(&mut self, r: Range<usize>, neuf: &str, cx: &mut Context<Self>) {
-        self.texte.replace_range(r.clone(), neuf);
+        // Plus de place : seul ce qui tient est garde.
+        let neuf: String = match self.max {
+            Some(m) => { let pris = self.texte.chars().count() - self.texte[r.clone()].chars().count(); neuf.chars().take(m.saturating_sub(pris)).collect() }
+            None => neuf.to_string(),
+        };
+        self.texte.replace_range(r.clone(), &neuf);
         let fin = r.start + neuf.len();
         self.sel = fin..fin;
         self.inverse = false;
@@ -190,6 +200,7 @@ impl Champ {
             "enter" if self.ligne => cx.emit(EvtChamp::Valide),
             "enter" => self.remplacer(self.sel.clone(), "\n", cx),
             "escape" => { cx.emit(EvtChamp::Quitte); }
+            "tab" => cx.emit(EvtChamp::Suivant(m.shift)),
             _ => {
                 // Une lettre : elle arrive par la saisie de Windows. On la garde pour nous
                 // (sinon « w » ou « r » agiraient aussi sur la page).

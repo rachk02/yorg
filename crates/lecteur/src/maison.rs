@@ -108,7 +108,8 @@ impl Lecteur {
         // Parametres ouverts depuis l'accueil : on y retourne.
         if self.mode_reglages && self.coquille { return self.aller_accueil(window, cx); }
         if self.maison.ouverte { return self.fermer_maison(window, cx); }
-        if self.vue.is_none() { return; }
+        if self.vue.is_none() || self.rangement_retient(cx) { return; }
+        self.fermer_saisie(false, window, cx);
         self.panneau_reglages = false;
         self.menu = false;
         self.vs.volet = false;
@@ -134,6 +135,7 @@ impl Lecteur {
             EvtChamp::Change => { this.maison.defil = ScrollHandle::new(); cx.notify(); }
             EvtChamp::Quitte if !c.read(cx).texte().is_empty() => { c.update(cx, |c, cx| c.vider(cx)); cx.notify(); }
             EvtChamp::Quitte => this.fermer_maison(window, cx),
+            EvtChamp::Suivant(_) => {}
             // Entree ouvre le premier livre trouve.
             EvtChamp::Valide => {
                 let mot = plat(c.read(cx).texte());
