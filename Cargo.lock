@@ -2920,6 +2920,7 @@ dependencies = [
  "image",
  "lopdf",
  "raw-window-handle",
+ "windows-sys 0.59.0",
  "yorg-commun",
 ]
 

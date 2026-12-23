@@ -15,11 +15,13 @@ use gpui_pdf::{PdfStyle, PdfView};
 
 mod champ;
 mod copie;
+mod imprimer;
+mod maison;
 mod section;
 mod vues;
 use section::Section;
 
-actions!(lecteur, [Ouvrir, BasculerBarre, Fermer, Quitter, PleinEcran, Aide, OuvrirReglages, BasculerSignet, ModeZen, AjouterDossier, BasculerInfos, OngletSuivant, OngletPrecedent, CopieAnnotee, BasculerNotes, Accueil]);
+actions!(lecteur, [Ouvrir, BasculerBarre, Fermer, Quitter, PleinEcran, Aide, OuvrirReglages, BasculerSignet, ModeZen, AjouterDossier, BasculerInfos, OngletSuivant, OngletPrecedent, CopieAnnotee, BasculerNotes, Accueil, Imprimer]);
 
 const POLICE: &str = "Segoe UI";
 const MAX_RECENTS: usize = 12;
@@ -41,7 +43,7 @@ macro_rules! icones {
         }
     };
 }
-icones!("accueil", "modifier", "aff-deux", "aff-ensemble", "aff-livre", "aff-page", "ajouter", "apparence", "barre", "bas", "chevron-b", "chevron-d", "citation", "clavier", "coche", "commentaire", "copier", "croix", "dossier-plus", "dossier", "droite", "entiere", "fen-fermer", "fen-max", "fen-min", "fen-rest", "fichier-plus", "fichier", "gauche", "general", "haut", "info", "largeur", "lecture", "marge", "memoire", "menu", "moins", "palette", "plus", "recherche", "reglages", "retour", "rotation-d", "rotation-g", "ruban", "sommaire", "supprimer", "traduire", "web", "zen");
+icones!("accueil", "modifier", "imprimer", "cadenas", "aff-deux", "aff-ensemble", "aff-livre", "aff-page", "ajouter", "apparence", "barre", "bas", "chevron-b", "chevron-d", "citation", "clavier", "coche", "commentaire", "copier", "croix", "dossier-plus", "dossier", "droite", "entiere", "fen-fermer", "fen-max", "fen-min", "fen-rest", "fichier-plus", "fichier", "gauche", "general", "haut", "info", "largeur", "lecture", "marge", "memoire", "menu", "moins", "palette", "plus", "recherche", "reglages", "retour", "rotation-d", "rotation-g", "ruban", "sommaire", "supprimer", "traduire", "web", "zen");
 
 impl AssetSource for Icones {
     fn load(&self, chemin: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
@@ -727,6 +729,8 @@ struct Lecteur {
     infos_doc: Option<gpui_pdf::InfosPdf>,
     surlignages: Vec<Surlignage>,
     vs: vues::Vues,
+    /// Bibliotheque affichee par-dessus la lecture.
+    maison: maison::Maison,
     /// Rotation retenue pour ce document, a remettre une fois charge.
     rotation: u8,
     /// Mode lecture : barre laterale montree par-dessus (bord gauche ou Ctrl+B).
@@ -770,6 +774,8 @@ struct Lecteur {
     /// Message en bas de la fenetre, et le fichier qu'il permet de montrer.
     avis: Option<(SharedString, Option<PathBuf>)>,
     avis_numero: u32,
+    /// Impression en cours : ce drapeau l'arrete.
+    impression: Option<Arc<std::sync::atomic::AtomicBool>>,
     /// Ouverture de la marge a l'image precedente.
     t_marge: f32,
     /// Parties gardees d'une image a l'autre : le defilement ne les recalcule pas.
@@ -806,8 +812,7 @@ impl Lecteur {
                 cx.notify();
             }
         });
-        // La croix de la fenetre ferme Yorg, accueil compris. Pour revenir a l'accueil, on ferme
-        // le dernier onglet.
+        // La croix de la fenetre ferme Yorg, accueil compris.
         if VEILLE_PID.load(Ordering::Relaxed) != 0 {
             let moi = cx.entity().downgrade();
             window.on_window_should_close(cx, move |window, cx| {
@@ -820,12 +825,12 @@ impl Lecteur {
         let mut this = Self {
             focus, sombre, vue: None, courant: None, onglets: Onglets::default(), defil_onglets: gpui::ScrollHandle::new(), recents: lire_recents(),
             biblio: Bibliotheque::lire(&dossier_donnees()), infos: false, infos_doc: None, fiche: None, surlignages: Vec::new(),
-            vs: vues::Vues::default(), rotation: 0, gauche_zen: false, fermeture: 0, a_vider: false, couverture_faite: false,
+            vs: vues::Vues::default(), maison: maison::Maison::default(), rotation: 0, gauche_zen: false, fermeture: 0, a_vider: false, couverture_faite: false,
             barre, aide: false, plein_ecran: false, coquille, liberation: None, reduction: None,
             reglages, systeme_sombre, panneau_reglages: reglages_ouverts, mode_reglages: reglages_ouverts, grain: None,
             glisse: None, bornes_curseurs: Rc::default(), rubrique: 0, zoom_en_attente: false, dernier_etat: None, precedente: None, bascule_t: None,
             signets: Vec::new(), reprise: None, zen: false, barre_zen: false, menu: false, sortants: Vec::new(), fondu: None,
-            avis: None, avis_numero: 0, t_marge: 0.,
+            avis: None, avis_numero: 0, impression: None, t_marge: 0.,
             cote: Section::nouvelle(|l, p, cx| l.barre_laterale(p, cx), cx),
             bord: Section::nouvelle(|l, p, cx| l.tranche(p, cx), cx), change: true,
             _abonnements: vec![apparence, activation, cx.observe_self(|this, _| this.change = true)],
@@ -996,6 +1001,8 @@ impl Lecteur {
                 .on_click(cx.listener(|this, _, window, cx| this.basculer_zen(window, cx))))
             .child(ligne("m-plein", "i/fen-max.svg", "Plein écran", "F11", self.plein_ecran)
                 .on_click(cx.listener(|this, _, window, cx| { this.menu = false; window.toggle_fullscreen(); this.refocaliser(window, cx); cx.notify(); })))
+            .child(ligne("m-imprimer", "i/imprimer.svg", "Imprimer", "Ctrl+P", false)
+                .on_click(cx.listener(|this, _, window, cx| { this.menu = false; cx.notify(); this.imprimer(window, cx); })))
             .child(ligne("m-copie", "i/fichier-plus.svg", "Copie avec les notes", "Ctrl+Maj+S", false)
                 .on_click(cx.listener(|this, _, window, cx| { this.menu = false; this.enregistrer_copie(window, cx); })))
             .child(trait_())
@@ -1012,6 +1019,7 @@ impl Lecteur {
     }
 
     fn ouvrir_reglages(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.maison.ouverte = false;
         self.panneau_reglages = true;
         self.aide = false;
         window.focus(&self.focus, cx);
@@ -1020,6 +1028,7 @@ impl Lecteur {
     /// Affiche un document : son onglet s'il est deja ouvert, sinon un nouvel onglet.
     fn ouvrir_chemin(&mut self, chemin: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         if !chemin.is_file() { return; }
+        self.maison.ouverte = false;
         let nouvel_onglet = self.onglets.position(&chemin).is_none();
         let i = self.onglets.ouvrir(&chemin);
         let chemin = self.onglets.liste()[i].chemin.clone();
@@ -1157,6 +1166,7 @@ impl Lecteur {
             gpui_pdf::PdfEvent::Commenter(p, x, y) if *p != usize::MAX => this.commenter_ici(*p, *x, *y, window, cx),
             gpui_pdf::PdfEvent::Commenter(..) => { this.vs.pose = false; cx.notify(); }
             gpui_pdf::PdfEvent::Ensemble if !this.vs.ensemble => this.basculer_ensemble(window, cx),
+            gpui_pdf::PdfEvent::LockChanged => this.verrou_change(window, cx),
             _ => {}
         }));
         window.focus(&vue.focus_handle(cx), cx);
@@ -1196,6 +1206,7 @@ impl Lecteur {
 
     /// Clic sur un onglet (ou sur un document) : il s'affiche, les parametres se ferment.
     fn afficher(&mut self, chemin: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.maison.ouverte = false;
         self.panneau_reglages = false;
         self.mode_reglages = false;
         if chemin.is_file() {
@@ -1208,7 +1219,7 @@ impl Lecteur {
         cx.notify();
     }
 
-    /// Ferme un onglet ; le dernier ramene a l'accueil.
+    /// Ferme un onglet ; le dernier laisse la place a la bibliotheque.
     fn fermer_onglet(&mut self, chemin: &PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(k) = self.onglets.position(chemin).filter(|_| self.reglages.animations && self.onglets.liste().len() > 1) {
             self.sortants.push((k, self.onglets.titres()[k].clone().into(), std::time::Instant::now()));
@@ -1347,9 +1358,15 @@ impl Lecteur {
         }
     }
 
-    /// Ferme tous les onglets et rend la main a l'accueil.
-    fn fermer(&mut self, window: &mut Window, cx: &mut Context<Self>) { self.rendre_la_main(false, window, cx); }
-    /// Montre l'accueil ; les documents restent ouverts et prets derriere lui.
+    /// Ferme tous les onglets : la bibliotheque s'affiche a leur place, sans changer de fenetre.
+    fn fermer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.vider(window, cx);
+        self.maison.ouverte = false;
+        self.relire_maison(cx);
+        window.focus(&self.focus, cx);
+        cx.notify();
+    }
+    /// Montre l'accueil complet ; les documents restent ouverts et prets derriere lui.
     fn aller_accueil(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.menu = false;
         self.rendre_la_main(!self.onglets.liste().is_empty(), window, cx);
@@ -1371,6 +1388,7 @@ impl Lecteur {
                 let _ = this.update_in(cx, |this, window, cx| {
                     if this.fermeture != n || PRINCIPALE_VISIBLE.load(Ordering::Relaxed) { return; }
                     voiler(fenetre_principale(), true);
+                    this.maison.ouverte = false;
                     if garder {
                         // Les images se redessinent au retour ; en attendant, la memoire est rendue.
                         this.panneau_reglages = false;
@@ -1438,6 +1456,7 @@ impl Lecteur {
             }
         }
         self.biblio.ecrire(&dossier_donnees());
+        self.relire_maison(cx);
         if let (true, Some(p)) = (ouvrir, pdfs.first().cloned()) {
             for c in pdfs.iter().take(20) { self.onglets.ouvrir(c); }
             self.afficher(p, window, cx);
@@ -1533,6 +1552,8 @@ impl Lecteur {
                 .child(div().min_w_0().child(texte))
                 .children(fichier.map(|f| bouton_texte("avis-montrer", "Montrer dans le dossier", p)
                     .on_click(cx.listener(move |this, _, _, cx| { montrer_dans_explorateur(&f); this.avis = None; cx.notify(); }))))
+                .children(self.impression.clone().map(|a| bouton_texte("avis-arreter", "Arrêter", p)
+                    .on_click(move |_, _, _| a.store(true, Ordering::Relaxed))))
                 .child(div().id("avis-fermer").size(px(22.)).flex_none().rounded(px(6.)).flex().items_center().justify_center().cursor_pointer()
                     .hover(move |s| s.bg(p.survol)).child(icone("i/croix.svg", p.texte, 14.))
                     .on_click(cx.listener(|this, _, _, cx| { this.avis = None; cx.notify(); }))),
@@ -1542,6 +1563,8 @@ impl Lecteur {
     /// Couverture du document ouvert (une fois), pour l'accueil et le panneau d'infos.
     fn produire_couverture(&mut self, cx: &mut Context<Self>) {
         let (Some(v), Some(c)) = (self.vue.clone(), self.courant.clone()) else { return };
+        // Un document protege ne laisse ni couverture ni fiche sur le disque.
+        if v.read(cx).est_protege() { return; }
         if fichier_couverture(&c).is_file() && chemin_fiche(&dossier_donnees(), &c).is_file() { return; }
         let Some(doc) = v.read(cx).document() else { return };
         cx.spawn(async move |this, cx| {
@@ -1948,8 +1971,8 @@ impl Lecteur {
                     this.refocaliser(window, cx);
                     cx.notify();
                 })))
-            .child(bouton_icone("accueil", "i/accueil.svg", false, "Accueil, sans fermer les onglets (Alt+Origine)", p)
-                .on_click(cx.listener(|this, _, window, cx| this.aller_accueil(window, cx))))
+            .child(bouton_icone("accueil", "i/accueil.svg", self.maison.ouverte, if self.maison.ouverte { "Revenir à la lecture (Échap)" } else { "Bibliothèque (Alt+Origine)" }, p)
+                .on_click(cx.listener(|this, _, window, cx| this.basculer_maison(window, cx))))
             .child(liste)
             .child(bouton_icone("onglet-plus", "i/ajouter.svg", false, "Ouvrir dans un nouvel onglet (Ctrl+O)", p)
                 .on_click(cx.listener(|this, _, window, cx| this.demander_fichier(window, cx))))
@@ -2270,24 +2293,6 @@ impl Lecteur {
             .child(div().w_full().flex().justify_center().px(px(32.)).pt(px(28.)).pb(px(40.)).child(corps))
             .into_any_element()
     }
-    fn accueil(&self, p: Pal, cx: &mut Context<Self>) -> impl IntoElement {        div()
-            .size_full().flex().flex_col().items_center().justify_center().gap(px(10.))
-            .child(icone("i/fichier.svg", p.texte_pale, 40.))
-            .child(div().pt(px(6.)).text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).text_color(p.texte)
-                .child("Aucun document ouvert"))
-            .child(div().text_color(p.texte_doux).child("Ouvrez un PDF ou glissez-le dans cette fenêtre."))
-            .child(
-                div()
-                    .id("ouvrir-centre")
-                    .mt(px(8.)).px(px(14.)).h(px(32.)).flex().items_center().gap(px(8.)).rounded(px(8.))
-                    .bg(p.texte).text_color(p.contenu).font_weight(FontWeight::MEDIUM)
-                    .cursor_pointer().hover(|s| s.opacity(0.88))
-                    .child(icone("i/dossier.svg", p.contenu, 18.))
-                    .child("Ouvrir un fichier")
-                    .on_click(cx.listener(|this, _, window, cx| this.demander_fichier(window, cx))),
-            )
-            .child(div().pt(px(4.)).text_size(px(12.)).text_color(p.texte_pale).child("Ctrl+O pour ouvrir, F1 pour les raccourcis"))
-    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -2587,6 +2592,11 @@ impl Render for Lecteur {
         }
         // Largeur de la carte du document, pour decider ce qui a la place de s'afficher.
         let l_carte = f32::from(window.viewport_size().width) - if (self.barre || self.panneau_reglages) && !self.zen { LATERALE } else { 0. } - if self.infos { 330. } else { 0. };
+        // Hauteur sous les onglets.
+        let h_carte = f32::from(window.viewport_size().height) - 2. * if self.zen { 0. } else { self.marge() } - if self.zen { 0. } else { HAUT };
+        let t_maison = anime("maison", oui(self.maison.ouverte && self.vue.is_some()), 240);
+        let cachee = VEILLE_PID.load(Ordering::Relaxed) != 0 && !PRINCIPALE_VISIBLE.load(Ordering::Relaxed);
+        if t_maison == 0. && !self.maison.ouverte && (self.vue.is_some() || cachee) { self.oublier_maison(window, cx); }
         let t_marge = self.marge_visible(l_carte);
         // `t_marge` avance depuis zero : la page s'ajuste des le depart, en meme temps.
         self.faire_place(t_marge > self.t_marge || (t_marge >= 1. && self.t_marge >= 1.), l_carte, cx);
@@ -2601,8 +2611,9 @@ impl Render for Lecteur {
                 .child(div().absolute().inset_0().bg(p.fond_pages).child(vieille.clone())
                     .opacity(self.fondu.map(|t| 1. - douceur(t.elapsed().as_secs_f32() / FONDU_DOCUMENT)).unwrap_or(1.)))
                 .into_any_element(),
+            (Some(v), None) if v.read(cx).is_locked() => self.panneau_mdp(p, window, cx),
             (Some(v), None) => v.clone().into_any_element(),
-            (None, _) => self.accueil(p, cx).into_any_element(),
+            (None, _) => self.page_maison(l_carte - self.marge(), h_carte - HAUT_OUTILS * self.outils_visibles(), p, window, cx),
         };
         div()
             .key_context("Lecteur")
@@ -2633,7 +2644,8 @@ impl Render for Lecteur {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &BasculerSignet, _, cx| this.basculer_signet(cx)))
-            .on_action(cx.listener(|this, _: &Accueil, window, cx| this.aller_accueil(window, cx)))
+            .on_action(cx.listener(|this, _: &Imprimer, window, cx| this.imprimer(window, cx)))
+            .on_action(cx.listener(|this, _: &Accueil, window, cx| this.basculer_maison(window, cx)))
             .on_action(cx.listener(|this, _: &BasculerNotes, _, cx| this.basculer_notes(cx)))
             .on_action(cx.listener(|this, _: &CopieAnnotee, window, cx| this.enregistrer_copie(window, cx)))
             .on_action(cx.listener(|this, _: &AjouterDossier, window, cx| this.demander_dossier(window, cx)))
@@ -2652,6 +2664,10 @@ impl Render for Lecteur {
                 if this.panneau_reglages { this.fermer_reglages(window, cx) } else { this.ouvrir_reglages(window, cx) }
             }))
             .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, window, cx| {
+                if e.keystroke.key == "escape" && this.maison.ouverte && !this.aide {
+                    this.fermer_maison(window, cx);
+                    return;
+                }
                 if e.keystroke.key == "escape" && (this.menu || this.vs.volet || this.vs.ensemble || this.vs.pose) {
                     this.menu = false;
                     this.vs.volet = false;
@@ -2701,6 +2717,7 @@ impl Render for Lecteur {
                 let largeur = f32::from(window.viewport_size().width) - LATERALE * tl - m * (2. - tl);
                 let hauteur = HAUT + HAUT_OUTILS * self.outils_visibles();
                 let t_barre = anime("barre-zen", oui(zen && self.barre_zen), 180);
+                let voile = (t_maison > 0. && self.vue.is_some()).then(|| self.voile_maison(t_maison, largeur, h_carte, p, window, cx));
                 let barre_haut = (tz < 1.).then(|| self.barre_haut(p, maximisee, r, largeur, cx).into_any_element());
                 div()
                     .relative().flex_1().min_w_0().h_full().flex().flex_col()
@@ -2737,7 +2754,10 @@ impl Render for Lecteur {
                                 div().absolute().top(px((t_barre - 1.) * (HAUT + HAUT_OUTILS))).left_0().right_0().bg(p.laterale)
                                     .border_b_1().border_color(p.bordure).shadow_md()
                                     .child(self.barre_haut(p, maximisee, 0., largeur, cx)),
-                            )),
+                            ))
+                            // La bibliotheque couvre le document, jamais les onglets.
+                            .children(voile.map(|v| div().absolute().top(px(HAUT * (1. - tz))).left_0().right_0().bottom_0()
+                                .rounded_b(px(r)).overflow_hidden().child(v))),
                     )
             })
             .map(|d| {
@@ -2799,6 +2819,7 @@ fn main() {
             KeyBinding::new("ctrl-shift-s", CopieAnnotee, None),
             KeyBinding::new("ctrl-shift-m", BasculerNotes, None),
             KeyBinding::new("alt-home", Accueil, None),
+            KeyBinding::new("ctrl-p", Imprimer, None),
             KeyBinding::new("ctrl-shift-l", ModeZen, None),
         ]);
         let bornes = match args.bornes {

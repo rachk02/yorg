@@ -44,6 +44,8 @@ pub struct Vues {
     plan_clic: Option<(usize, usize)>,
     /// La page a-t-elle deja fait place a la marge, et le zoom (avant, apres) si elle a retreci.
     marge_ouverte: bool,
+    /// Saisie du mot de passe d'un document protege.
+    pub mdp: Option<(Entity<Champ>, Subscription)>,
     /// Surlignage sous la souris : son commentaire apparait dans une bande.
     survole: Option<u64>,
     survol_n: u32,
@@ -63,7 +65,7 @@ impl Default for Vues {
     fn default() -> Self {
         Self {
             cote: BIBLIO, mise: 0, papier: 0, volet: false, ensemble: false, mini: Miniatures::default(),
-            defil_pages: UniformListScrollHandle::new(), defil_plan: UniformListScrollHandle::new(), plan_vu: Cell::new(None), plan_clic: None, marge_ouverte: false, survole: None, survol_n: 0, zoom_marge: None, defil_ensemble: UniformListScrollHandle::new(),
+            defil_pages: UniformListScrollHandle::new(), defil_plan: UniformListScrollHandle::new(), plan_vu: Cell::new(None), plan_clic: None, marge_ouverte: false, mdp: None, survole: None, survol_n: 0, zoom_marge: None, defil_ensemble: UniformListScrollHandle::new(),
             apercu: None, bornes_tranche: Rc::default(), actif: None, champs: HashMap::new(), hauteurs: Rc::default(),
             pose: false, titres: HashMap::new(),
         }
@@ -87,6 +89,7 @@ impl Lecteur {
         self.vs.titres.clear();
         self.vs.plan_vu.set(None);
         self.vs.plan_clic = None;
+        self.vs.mdp = None;
         self.vs.marge_ouverte = false;
         self.vs.survole = None;
         self.vs.zoom_marge = None;
@@ -380,6 +383,90 @@ impl Lecteur {
                 .on_click(cx.listener(|this, _, _, cx| this.exporter_surlignages(cx))))).into_any_element()
     }
 
+    // ---------- Document protege ----------
+    /// Demande le mot de passe. Il sert a ouvrir le document et n'est garde nulle part.
+    pub fn panneau_mdp(&mut self, p: Pal, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let refuse = self.vue.as_ref().is_some_and(|v| v.read(cx).unlock_failed());
+        if self.vs.mdp.is_none() {
+            let champ = cx.new(|cx| Champ::new(String::new(), "Mot de passe", p.texte_pale, p.accent, cx).secret());
+            let s = cx.subscribe_in(&champ, window, |this, _, e: &EvtChamp, window, cx| match e {
+                EvtChamp::Valide => this.deverrouiller(cx),
+                EvtChamp::Quitte => this.refocaliser(window, cx),
+                EvtChamp::Change => cx.notify(),
+            });
+            let f = champ.focus_handle(cx);
+            window.defer(cx, move |window, cx| window.focus(&f, cx));
+            self.vs.mdp = Some((champ, s));
+        }
+        let champ = self.vs.mdp.as_ref().map(|m| m.0.clone());
+        let pret = champ.as_ref().is_some_and(|c| !c.read(cx).texte().is_empty());
+        div().size_full().flex().flex_col().items_center().justify_center().gap(px(8.)).bg(p.fond_pages)
+            .child(icone("i/cadenas.svg", p.texte_doux, 40.))
+            .child(div().pt(px(6.)).text_size(px(18.)).font_weight(FontWeight::SEMIBOLD).text_color(p.texte).child("Ce PDF est protégé"))
+            .child(div().text_color(p.texte_doux).child("Entrez son mot de passe pour l'ouvrir. Yorg ne le garde pas."))
+            .child(div().pt(px(10.)).flex().items_center().gap(px(8.))
+                .child(div().w(px(270.)).px(px(11.)).py(px(7.)).rounded(px(8.)).bg(p.contenu).border_1()
+                    .border_color(if refuse { h(0xd9534f) } else { p.bordure }).line_height(px(20.)).children(champ))
+                .child(div().id("mdp-ouvrir").h(px(36.)).px(px(15.)).flex().items_center().rounded(px(8.)).font_weight(FontWeight::MEDIUM)
+                    .bg(p.texte).text_color(p.contenu).when(!pret, |d| d.opacity(0.4)).when(pret, |d| d.cursor_pointer()).child("Ouvrir")
+                    .on_click(cx.listener(|this, _, _, cx| this.deverrouiller(cx)))))
+            .child(div().h(px(20.)).text_color(h(0xd9534f)).when(refuse, |d| d.child("Ce mot de passe n'est pas le bon.")))
+            .into_any_element()
+    }
+    fn deverrouiller(&mut self, cx: &mut Context<Self>) {
+        let (Some(v), Some((c, _))) = (self.vue.clone(), &self.vs.mdp) else { return };
+        let mot = c.read(cx).texte().to_string();
+        if !mot.is_empty() { v.update(cx, |v, cx| v.unlock(mot, cx)); }
+    }
+    /// Le document vient de s'ouvrir, ou son mot de passe d'etre refuse.
+    pub fn verrou_change(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (ferme, refuse) = self.vue.as_ref().map(|v| { let v = v.read(cx); (v.is_locked(), v.unlock_failed()) }).unwrap_or_default();
+        if !ferme && self.vs.mdp.take().is_some() { self.refocaliser(window, cx); }
+        if refuse { if let Some((c, _)) = &self.vs.mdp { c.update(cx, |c, cx| c.vider(cx)); } }
+        cx.notify();
+    }
+
+    // ---------- Impression ----------
+    pub fn imprimer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((doc, rotation, page)) = self.vue.as_ref().and_then(|v| { let v = v.read(cx); Some((v.document()?, v.rotation(), v.page_courante())) }) else { return };
+        if self.impression.is_some() { return; }
+        let arret = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        self.impression = Some(arret.clone());
+        let nom = self.courant.as_ref().map(|c| nom_court(c).to_string()).unwrap_or_default();
+        let suivi = imprimer::lancer(doc, nom, rotation, page, hwnd_de(window), arret);
+        cx.spawn(async move |this, cx| {
+            use imprimer::Suivi;
+            use std::sync::mpsc::TryRecvError;
+            loop {
+                cx.background_executor().timer(std::time::Duration::from_millis(90)).await;
+                // Seule la derniere nouvelle compte.
+                let mut derniere = None;
+                let fini = loop {
+                    match suivi.try_recv() {
+                        Ok(s @ Suivi::Page(..)) => derniere = Some(s),
+                        Ok(s) => { derniere = Some(s); break true; }
+                        Err(TryRecvError::Empty) => break false,
+                        Err(TryRecvError::Disconnected) => { derniere = Some(Suivi::Echec("L'impression s'est interrompue.".into())); break true; }
+                    }
+                };
+                let Some(s) = derniere else { continue };
+                let r = this.update(cx, |this, cx| {
+                    if fini { this.impression = None; }
+                    match s {
+                        Suivi::Page(i, n) => {
+                            this.avis = Some((format!("Impression : page {i} sur {n}").into(), None));
+                            cx.notify();
+                        }
+                        Suivi::Fini(n) => this.avertir(format!("Impression envoyée : {n} page{}.", if n > 1 { "s" } else { "" }), None, cx),
+                        Suivi::Annule => { if this.avis.is_some() { this.avertir("Impression arrêtée.", None, cx); } cx.notify(); }
+                        Suivi::Echec(e) => this.avertir(e, None, cx),
+                    }
+                });
+                if fini || r.is_err() { return; }
+            }
+        }).detach();
+    }
+
     /// Demande ou enregistrer, puis ecrit une copie du PDF qui porte les notes. L'original
     /// n'est jamais modifie.
     pub fn enregistrer_copie(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -605,7 +692,7 @@ impl Lecteur {
                 this.garder_surlignages();
                 cx.notify();
             }
-            EvtChamp::Quitte => this.refocaliser(window, cx),
+            EvtChamp::Quitte | EvtChamp::Valide => this.refocaliser(window, cx),
         });
         let f = champ.focus_handle(cx);
         let b = cx.on_blur(&f, window, move |this, _, cx| this.finir_commentaire(id, cx));
@@ -915,7 +1002,10 @@ fn ecrire_copie(source: &std::path::Path, cible: &std::path::Path, notes: Vec<Su
     let meme = |a: &std::path::Path, b: &std::path::Path| matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b);
     if meme(source, cible) { return Err("Choisissez un autre nom : l'original n'est jamais remplacé.".into()); }
     let octets = fs::read(source).map_err(|e| format!("Le PDF n'a pas pu être lu ({e})."))?;
-    let doc = gpui_pdf::parse(Arc::new(octets.clone())).map_err(|_| "Ce PDF n'a pas pu être relu pour en faire une copie.".to_string())?;
+    let doc = gpui_pdf::parse(Arc::new(octets.clone())).map_err(|e| match e {
+        gpui_pdf::LoadError::Locked => copie::PROTEGE.to_string(),
+        gpui_pdf::LoadError::Other(_) => "Ce PDF n'a pas pu être relu pour en faire une copie.".to_string(),
+    })?;
     let pages = gpui_pdf::page_dims(&doc);
     let mut textes: HashMap<usize, Option<gpui_pdf::PageText>> = HashMap::new();
     let mut perdus = 0;

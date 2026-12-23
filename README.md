@@ -26,13 +26,15 @@ Dossiers suivis dépliables et fichiers ajoutés dans la barre latérale. L'accu
 
 ### Onglets
 
-Chaque PDF s'ouvre dans son onglet ; un document déjà ouvert revient au premier plan. Les onglets se déplacent à la souris et se ferment avec leur croix, un clic du milieu ou Ctrl+W ; le bouton maison montre l'accueil sans les fermer, et la croix de la fenêtre ferme Yorg. Seuls les deux derniers onglets quittés restent prêts en mémoire, sans leurs images : les autres se rouvrent à la page où vous les aviez laissés.
+Chaque PDF s'ouvre dans son onglet ; un document déjà ouvert revient au premier plan. Les onglets se déplacent à la souris et se ferment avec leur croix, un clic du milieu ou Ctrl+W ; le bouton maison pose la bibliothèque par-dessus la lecture, sans les fermer, et la croix de la fenêtre ferme Yorg. Seuls les deux derniers onglets quittés restent prêts en mémoire, sans leurs images : les autres se rouvrent à la page où vous les aviez laissés.
 
 ### Lire
 
 Défilement doux, sauts animés, recherche dans le document, zoom, mode lecture, plein écran. Le bouton Affichage propose une page, deux pages, un livre qui se feuillette ou toutes les pages d'un coup d'œil ; le choix, la rotation et la couleur des pages sont retenus pour chaque document. À gauche, un seul panneau réunit la bibliothèque, les miniatures, le plan et les notes. À droite, la tranche du livre montre les chapitres, les rubans et les commentaires, avec un aperçu de la page au survol. Les pages se règlent en couleur : normale, sépia, sombre ou chaude. Le grain, réglable dans « Couleur et grain », s'applique au cadre de la fenêtre et non aux pages.
 
 [![Lecture d'un document dans Yorg, avec un ruban, un passage surligné et un commentaire](docs/captures/lecture.png)](docs/captures/lecture.png)
+
+Un PDF protégé demande son mot de passe, que Yorg ne garde pas. L'impression (Ctrl+P) passe par la fenêtre de Windows et laisse la lecture continuer.
 
 ### Annoter
 
@@ -62,7 +64,10 @@ F1 affiche la liste dans l'application.
 | --- | --- |
 | Ctrl+O | Ouvrir des PDF (ils rejoignent la bibliothèque) |
 | Ctrl+Maj+O | Ajouter un dossier à la bibliothèque |
-| Ctrl+W | Fermer l'onglet (le dernier ramène à l'accueil) |
+| Ctrl+W | Fermer l'onglet (le dernier ramène à la bibliothèque) |
+| Alt+Origine | Bibliothèque par-dessus la lecture |
+| Ctrl+P | Imprimer |
+| Ctrl+Maj+S | Enregistrer une copie avec les notes |
 | Ctrl+Tab, Ctrl+Maj+Tab | Onglet suivant ou précédent |
 | Ctrl+B | Afficher ou masquer la barre latérale |
 | F11 | Plein écran |

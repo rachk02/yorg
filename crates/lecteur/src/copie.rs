@@ -18,7 +18,7 @@ pub struct Marque {
     pub libre: bool,
 }
 
-const PROTEGE: &str = "Ce PDF est protégé : il n'autorise pas l'ajout d'annotations.";
+pub const PROTEGE: &str = "Ce PDF est protégé : il n'autorise pas l'ajout d'annotations.";
 
 /// Texte PDF : UTF-16, pour garder les accents et les symboles.
 fn texte(s: &str) -> Object {

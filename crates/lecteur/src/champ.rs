@@ -10,9 +10,13 @@ use gpui::{TextStyle,
     SharedString, Style, TextRun, UTF16Selection, UnderlineStyle, Window, WrappedLine,
 };
 
+const POINT: &str = "•";
+
 pub enum EvtChamp {
     Change,
     Quitte,
+    /// Entree, dans un champ d'une ligne.
+    Valide,
 }
 
 pub struct Champ {
@@ -29,6 +33,10 @@ pub struct Champ {
     bornes: Bounds<Pixels>,
     hl: Pixels,
     glisse: bool,
+    /// Mot de passe : affiche en points, jamais copie.
+    secret: bool,
+    /// Une seule ligne : Entree valide.
+    ligne: bool,
 }
 
 impl EventEmitter<EvtChamp> for Champ {}
@@ -76,8 +84,17 @@ impl Champ {
         let n = texte.len();
         Self {
             focus: cx.focus_handle(), texte, sel: n..n, inverse: false, marque: None, invite: invite.into(), pale, accent,
-            lignes: Vec::new(), bornes: Bounds::default(), hl: px(18.), glisse: false,
+            lignes: Vec::new(), bornes: Bounds::default(), hl: px(18.), glisse: false, secret: false, ligne: false,
         }
+    }
+    pub fn secret(mut self) -> Self { self.secret = true; self.une_ligne() }
+    pub fn une_ligne(mut self) -> Self { self.ligne = true; self }
+    pub fn vider(&mut self, cx: &mut Context<Self>) { self.texte.clear(); self.aller(0, false, cx); }
+    /// Place dans le texte affiche : un mot de passe montre un point par caractere.
+    fn vers_affiche(&self, i: usize) -> usize { if self.secret { self.texte[..i].chars().count() * POINT.len() } else { i } }
+    fn depuis_affiche(&self, i: usize) -> usize {
+        if !self.secret { return i; }
+        self.texte.char_indices().nth(i.div_ceil(POINT.len())).map_or(self.texte.len(), |(k, _)| k)
     }
     pub fn texte(&self) -> &str { &self.texte }
 
@@ -103,6 +120,7 @@ impl Champ {
         cx.notify();
     }
     fn place_de(&self, i: usize) -> Point<Pixels> {
+        let i = self.vers_affiche(i);
         for (debut, y, l) in self.lignes.iter().rev() {
             if i >= *debut {
                 let q = l.position_for_index((i - debut).min(l.len()), self.hl).unwrap_or_default();
@@ -117,7 +135,7 @@ impl Champ {
             if q.y >= *y || *debut == 0 {
                 let rel = point(q.x.max(px(0.)), (q.y - *y).max(px(0.)));
                 let i = match l.closest_index_for_position(rel, self.hl) { Ok(i) | Err(i) => i };
-                let mut i = (debut + i).min(self.texte.len());
+                let mut i = self.depuis_affiche(debut + i).min(self.texte.len());
                 while !self.texte.is_char_boundary(i) { i -= 1; }
                 return i;
             }
@@ -131,12 +149,14 @@ impl Champ {
         if m.control && !m.alt {
             match e.keystroke.key.as_str() {
                 "a" => { self.sel = 0..self.texte.len(); self.inverse = false; cx.notify(); }
+                "c" | "x" if self.secret => {}
                 "c" | "x" if !self.sel.is_empty() => {
                     cx.write_to_clipboard(ClipboardItem::new_string(self.texte[self.sel.clone()].to_string()));
                     if e.keystroke.key == "x" { self.remplacer(self.sel.clone(), "", cx); }
                 }
                 "v" => if let Some(t) = cx.read_from_clipboard().and_then(|i| i.text()) {
-                    self.remplacer(self.sel.clone(), &t.replace("\r\n", "\n").replace('\t', " "), cx);
+                    let t = if self.ligne { t.lines().next().unwrap_or("").to_string() } else { t.replace("\r\n", "\n").replace('\t', " ") };
+                    self.remplacer(self.sel.clone(), &t, cx);
                 },
                 "enter" => cx.emit(EvtChamp::Quitte),
                 _ => return,
@@ -167,6 +187,7 @@ impl Champ {
                 let i = self.index_en(point(x, q.y + self.hl / 2.));
                 self.aller(i, m.shift, cx);
             }
+            "enter" if self.ligne => cx.emit(EvtChamp::Valide),
             "enter" => self.remplacer(self.sel.clone(), "\n", cx),
             "escape" => { cx.emit(EvtChamp::Quitte); }
             _ => {
@@ -182,13 +203,13 @@ impl Champ {
     fn mettre_en_forme(&self, largeur: Pixels, style: &TextStyle, hl: Pixels, window: &mut Window) -> (Vec<(usize, Pixels, WrappedLine)>, Pixels, Pixels) {
         let taille = style.font_size.to_pixels(window.rem_size());
         let vide = self.texte.is_empty();
-        let affiche: SharedString = if vide { self.invite.clone() } else { self.texte.clone().into() };
+        let affiche: SharedString = if vide { self.invite.clone() } else if self.secret { POINT.repeat(self.texte.chars().count()).into() } else { self.texte.clone().into() };
         let run = |len: usize, souligne: bool| TextRun {
             len, font: style.font(), color: if vide { self.pale } else { style.color }, background_color: None,
             underline: souligne.then_some(UnderlineStyle { thickness: px(1.), color: None, wavy: false }), strikethrough: None,
         };
         let runs = match &self.marque {
-            Some(m) if !vide => vec![run(m.start, false), run(m.len(), true), run(affiche.len() - m.end, false)],
+            Some(m) if !vide && !self.secret => vec![run(m.start, false), run(m.len(), true), run(affiche.len() - m.end, false)],
             _ => vec![run(affiche.len(), false)],
         };
         let lignes = window.text_system().shape_text(affiche, taille, &runs, Some(largeur), None).unwrap_or_default();
@@ -206,6 +227,7 @@ impl Champ {
 
 impl EntityInputHandler for Champ {
     fn text_for_range(&mut self, r: Range<usize>, reel: &mut Option<Range<usize>>, _: &mut Window, _: &mut Context<Self>) -> Option<String> {
+        if self.secret { return None; }
         let o = vers_utf8(&self.texte, r.start)..vers_utf8(&self.texte, r.end);
         reel.replace(vers_utf16(&self.texte, o.start)..vers_utf16(&self.texte, o.end));
         Some(self.texte[o].to_string())

@@ -18,6 +18,8 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 raw-window-handle = "0.6"
 # Copie annotee : ecriture des surlignages et commentaires dans un PDF.
 lopdf = { version = "0.47", default-features = false }
+# Impression : fenetre de Windows et envoi des pages.
+windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Storage_Xps", "Win32_UI_Controls_Dialogs"] }
 
 [build-dependencies]
 embed-resource = "3"

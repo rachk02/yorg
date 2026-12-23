@@ -941,6 +941,8 @@ pub struct PdfView {
     /// The PDF is encrypted and not yet unlocked — the host shows a password prompt
     /// and calls [`PdfView::unlock`] instead of rendering the viewer.
     locked: bool,
+    /// Ajout lecteur-pdf : ouvert avec un mot de passe : rien de son contenu ne doit etre garde.
+    protege: bool,
     /// The most recent [`PdfView::unlock`] used a wrong password — drives the
     /// prompt's "incorrect password" message; cleared on the next attempt.
     unlock_failed: bool,
@@ -1134,7 +1136,7 @@ impl PdfView {
                 Err(e) => {
                     log::error!("read pdf: {e}");
                     let _ = this.update(cx, |this, cx| {
-                        this.fail_load(format!("Couldn’t read the file: {e}"), cx);
+                        this.fail_load(format!("Le fichier n'a pas pu être lu ({e})."), cx);
                     });
                     return;
                 }
@@ -1146,12 +1148,13 @@ impl PdfView {
                     // Encrypted: hold for the host to prompt + call `unlock`.
                     Err(LoadError::Locked) => {
                         this.locked = true;
+                        this.protege = true;
                         cx.emit(PdfEvent::LockChanged);
                         cx.notify();
                     }
                     Err(LoadError::Other(e)) => {
                         log::error!("parse pdf: {e}");
-                        this.fail_load(format!("Couldn’t open the PDF: {e}"), cx);
+                        this.fail_load(format!("Ce fichier est abîmé ou n'est pas un PDF ({e})."), cx);
                     }
                 }
             });
@@ -1166,6 +1169,7 @@ impl PdfView {
             pdf: None,
             bytes: None,
             locked: false,
+            protege: false,
             unlock_failed: false,
             load_error: None,
             on_open_external: None,
@@ -1411,6 +1415,8 @@ impl PdfView {
         self.locked
     }
 
+    pub fn est_protege(&self) -> bool { self.protege }
+
     /// Whether the most recent [`PdfView::unlock`] used a wrong password.
     pub fn unlock_failed(&self) -> bool {
         self.unlock_failed
@@ -1443,7 +1449,7 @@ impl PdfView {
                     // prompt for the error pane.
                     log::error!("unlock pdf: {e}");
                     this.locked = false;
-                    this.fail_load(format!("Couldn’t open the PDF: {e}"), cx);
+                    this.fail_load(format!("Ce fichier est abîmé ou n'est pas un PDF ({e})."), cx);
                     cx.emit(PdfEvent::LockChanged);
                 }
             });
@@ -4231,7 +4237,7 @@ fn load_failed(
         .child(
             div()
                 .text_color(style.placeholder_fg)
-                .child("This PDF couldn’t be opened"),
+                .child("Ce PDF ne s'ouvre pas"),
         )
         .child(
             div()
@@ -4255,7 +4261,7 @@ fn load_failed(
                 .text_color(style.header_fg)
                 .cursor_pointer()
                 .hover(|s| s.bg(style.placeholder_bg))
-                .child("Open in system viewer")
+                .child("Ouvrir avec un autre programme")
                 .on_click(move |_, window, cx| handler(window, cx))
         }))
 }
