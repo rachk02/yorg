@@ -432,29 +432,30 @@ impl Lecteur {
     }
 
     // ---------- Impression ----------
+    /// Ouvre la fenetre d'impression ; Ctrl+P la referme.
     pub fn imprimer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.fenetre_impression.is_some() { return self.fermer_impression(window, cx); }
         let Some((doc, rotation, page)) = self.vue.as_ref().and_then(|v| { let v = v.read(cx); Some((v.document()?, v.rotation(), v.page_courante())) }) else { return };
         if self.impression.is_some() { return; }
         // Dessins et signature s'impriment ; surlignages et commentaires, seulement par une copie.
         if let (false, Some(c)) = (self.dessins.liste.is_empty(), self.courant.clone()) {
             let (reponses, dessins) = (self.reponses.a_ecrire(), self.dessins.liste.clone());
             cx.spawn_in(window, async move |this, cx| {
-                let r = cx.background_executor().spawn(async move { fabriquer_copie(&c, vec![], vec![], reponses, dessins) }).await;
+                let d = c.clone();
+                let r = cx.background_executor().spawn(async move { fabriquer_copie(&d, vec![], vec![], reponses, dessins) }).await;
                 let _ = this.update_in(cx, |this, window, cx| match r {
-                    Ok((_, doc, _)) => this.lancer_impression(doc, rotation, page, window, cx),
+                    Ok((_, doc, _)) => if this.courant.as_ref() == Some(&c) { this.ouvrir_impression(doc, rotation, page, window, cx) },
                     Err(e) => this.avertir(e, None, cx),
                 });
             }).detach();
             return;
         }
-        self.lancer_impression(doc, rotation, page, window, cx);
+        self.ouvrir_impression(doc, rotation, page, window, cx);
     }
-    fn lancer_impression(&mut self, doc: Arc<gpui_pdf::Document>, rotation: u8, page: usize, window: &mut Window, cx: &mut Context<Self>) {
-        if self.impression.is_some() { return; }
+    pub fn lancer_impression(&mut self, travail: imprimer::Travail, cx: &mut Context<Self>) {
         let arret = Arc::new(std::sync::atomic::AtomicBool::new(false));
         self.impression = Some(arret.clone());
-        let nom = self.courant.as_ref().map(|c| nom_court(c).to_string()).unwrap_or_default();
-        let suivi = imprimer::lancer(doc, nom, rotation, page, hwnd_de(window), arret);
+        let suivi = imprimer::lancer(travail, arret);
         cx.spawn(async move |this, cx| {
             use imprimer::Suivi;
             use std::sync::mpsc::TryRecvError;

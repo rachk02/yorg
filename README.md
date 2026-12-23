@@ -36,7 +36,7 @@ Défilement doux, sauts animés, recherche dans le document, zoom, mode lecture,
 
 [![Lecture d'un document dans Yorg, avec un ruban, un passage surligné et un commentaire](docs/captures/lecture.png)](docs/captures/lecture.png)
 
-Un PDF protégé demande son mot de passe, que Yorg ne garde pas. L'impression (Ctrl+P) passe par la fenêtre de Windows et laisse la lecture continuer.
+Un PDF protégé demande son mot de passe, que Yorg ne garde pas. L'impression (Ctrl+P) montre la feuille telle qu'elle sortira : pages choisies, couleur ou noir et blanc, recto verso, papier, sens, 1, 2 ou 4 pages par feuille. La lecture continue pendant ce temps.
 
 ### Annoter
 
@@ -151,7 +151,7 @@ Mesures faites dans le Gestionnaire des tâches, sur le PC de l'auteur. Elles ne
 | PDF de 150 pages, plafond de 44 Mo | pic de 38,7 Mo |
 | PDF de 500 pages, plafond de 44 Mo | pic de 38,4 Mo |
 
-Taille des exécutables : `Yorg.exe` 1 014 784 octets, `visualiseur.exe` 19 991 040 octets.
+Taille des exécutables : `Yorg.exe` 1 014 784 octets, `visualiseur.exe` 20 175 360 octets.
 
 ## Où sont vos fichiers
 

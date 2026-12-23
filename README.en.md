@@ -36,7 +36,7 @@ Smooth scrolling, animated jumps, search in the document, zoom, reading mode and
 
 [![Reading a document in Yorg, with a ribbon, a highlighted passage and a comment](docs/captures/lecture.png)](docs/captures/lecture.png)
 
-A protected PDF asks for its password, which Yorg does not keep. Printing (Ctrl+P) uses the Windows print dialog, and you can keep reading meanwhile.
+A protected PDF asks for its password, which Yorg does not keep. Printing (Ctrl+P) shows the sheet as it will come out: chosen pages, color or black and white, two-sided, paper, orientation, and 1, 2 or 4 pages per sheet. You can keep reading meanwhile.
 
 ### Annotate
 

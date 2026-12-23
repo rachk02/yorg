@@ -34,7 +34,7 @@ L'essentiel : des onglets, un affichage au choix, des notes dans la marge, l'imp
 - Commentaires près du texte : ils s'écrivent et se relisent dans une bande sous le passage, au survol, avec un stylo pour les modifier. Un bouton (Ctrl+Maj+M) les affiche tous à droite ; la page rétrécit alors pour rester entière.
 - La croix de la fenêtre ferme Yorg. Fermer le dernier onglet laisse la place à la bibliothèque, dans la même fenêtre.
 - Bouton maison (Alt+Origine) : la bibliothèque se pose par-dessus la lecture, avec couvertures, recherche et progression. Échap ou un clic à côté ramène au livre, et « Gérer » ouvre l'accueil complet.
-- Impression (Ctrl+P) avec la fenêtre de Windows : choix de l'imprimante et des pages, page tournée et ajustée à la feuille, lecture possible pendant ce temps, bouton pour arrêter.
+- Impression (Ctrl+P) avec la fenêtre de Yorg : aperçu de la feuille telle qu'elle sortira, imprimante, copies, pages, couleur, recto verso, papier, sens, plusieurs pages par feuille et taille. La lecture reste possible pendant ce temps, et un bouton arrête l'impression.
 - PDF protégés par mot de passe : Yorg le demande à l'ouverture et ne le garde pas. La couverture et la fiche de ces documents ne sont pas enregistrées.
 - Ranger les pages (Ctrl+Maj+P) : les glisser, les tourner, en retirer, en extraire, y ajouter un autre PDF. Le résultat va dans un nouveau fichier ; le plan, les notes et les rubans suivent leurs pages, et une page retirée quitte vraiment le fichier.
 - Formulaires : les champs se remplissent dans la page (texte, cases, choix, listes), Tab passe au suivant. Les réponses sont gardées par Yorg et s'écrivent dans une copie (Ctrl+S), lisible partout.

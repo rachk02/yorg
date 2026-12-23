@@ -13,6 +13,7 @@ use gpui::{
 };
 use gpui_pdf::{PdfStyle, PdfView};
 
+mod apercu;
 mod champ;
 mod comparer;
 mod copie;
@@ -798,6 +799,7 @@ struct Lecteur {
     avis_numero: u32,
     /// Impression en cours : ce drapeau l'arrete.
     impression: Option<Arc<std::sync::atomic::AtomicBool>>,
+    fenetre_impression: Option<apercu::FenetreImpression>,
     /// Parties gardees d'une image a l'autre : le defilement ne les recalcule pas.
     cote: Entity<Section>,
     bord: Entity<Section>,
@@ -850,7 +852,7 @@ impl Lecteur {
             reglages, systeme_sombre, panneau_reglages: reglages_ouverts, mode_reglages: reglages_ouverts, grain: None,
             glisse: None, bornes_curseurs: Rc::default(), rubrique: 0, zoom_en_attente: false, dernier_etat: None, precedente: None, bascule_t: None,
             signets: Vec::new(), reprise: None, zen: false, barre_zen: false, menu: false, sortants: Vec::new(), fondu: None,
-            avis: None, avis_numero: 0, impression: None,
+            avis: None, avis_numero: 0, impression: None, fenetre_impression: None,
             cote: Section::nouvelle(|l, p, cx| l.barre_laterale(p, cx), cx),
             bord: Section::nouvelle(|l, p, cx| l.tranche(p, cx), cx), change: true,
             _abonnements: vec![apparence, activation, cx.observe_self(|this, _| this.change = true)],
@@ -1052,6 +1054,7 @@ impl Lecteur {
     }
     /// Affiche un document : son onglet s'il est deja ouvert, sinon un nouvel onglet.
     fn ouvrir_chemin(&mut self, chemin: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.fermer_impression(window, cx);
         if !chemin.is_file() || self.rangement_retient(cx) { return; }
         self.maison.ouverte = false;
         let nouvel_onglet = self.onglets.position(&chemin).is_none();
@@ -1285,6 +1288,7 @@ impl Lecteur {
     /// Ferme tous les onglets et libere leurs vues.
     fn vider(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.fermer_volet(window, cx);
+        self.fermer_impression(window, cx);
         self.comparer.choix = false;
         let mut vues = self.onglets.vider();
         vues.extend(self.vue.take());
@@ -2699,6 +2703,7 @@ impl Render for Lecteur {
                 if this.panneau_reglages { this.fermer_reglages(window, cx) } else { this.ouvrir_reglages(window, cx) }
             }))
             .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, window, cx| {
+                if this.touche_impression(&e.keystroke.key, window, cx) { cx.stop_propagation(); return; }
                 if e.keystroke.key == "escape" && this.comparer.choix { this.comparer.choix = false; cx.notify(); return; }
                 if this.touche_dessin(e, window, cx) || this.touche_rangement(e, window, cx) { cx.stop_propagation(); return; }
                 if this.reponses.edite.is_some() && matches!(e.keystroke.key.as_str(), "escape" | "tab") {
@@ -2841,6 +2846,7 @@ impl Render for Lecteur {
             })
             .children(self.panneau_signature(p, cx))
             .children(self.choix_comparer(p, cx))
+            .children(self.vue_impression(p, window, cx))
             .children(self.bandeau_avis(p, cx))
             .map(|d| {
                 // Tant qu'une valeur bouge, l'image suivante est demandee.
