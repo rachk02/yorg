@@ -22,9 +22,12 @@ La version portable est seulement prévenue : elle se remplace à la main.
 ## Publier une version
 
 1. **Une seule fois** : `.\scripts\cle.ps1` crée la clé. Copier `%USERPROFILE%\.yorg\cle-signature.txt` sur une clé USB rangée ailleurs, puis envoyer `packaging\cle-publique.txt` dans le dépôt.
-2. Publier la version comme d'habitude (`docs/versions.md`). À ce stade, aucun Yorg ne la propose.
-3. L'installer à la main et l'essayer.
-4. `.\scripts\signer.ps1 0.1.0-rc.2` vérifie l'installateur publié, le signe et ajoute `yorg-X-maj.txt` et `yorg-X-maj.sig` à la version. Les Yorg installés la proposent alors : une version bêta ou candidate, seulement à ceux qui ont choisi « Bêta ».
+
+2. `.\scripts\publier.ps1` publie la version et la signe : les Yorg installés la proposent alors. Une bêta ou une candidate va seulement à ceux qui ont choisi « Bêta ».
+
+3. Pour l'essayer d'abord : `.\scripts\publier.ps1 -SansSigner`. Aucun Yorg ne la propose tant qu'elle n'est pas signée.
+
+4. Après l'essai, relancer `.\scripts\publier.ps1` : il vérifie l'installateur publié, le signe et ajoute `yorg-X-maj.txt` et `yorg-X-maj.sig` à la version. `.\scripts\signer.ps1 X` fait cette seule étape.
 
 Pour arrêter la diffusion d'une version, supprimer son fichier `.sig` sur GitHub. Les Yorg qui l'ont déjà installée la gardent : il faut alors publier un correctif.
 

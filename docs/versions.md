@@ -45,7 +45,8 @@ et ajoute la rubrique dans `CHANGELOG.md`, puis affiche les commandes git à lan
 ## Publier
 
 1. Remplir la rubrique de la version dans `CHANGELOG.md`.
-2. Commit, puis étiquette : `git tag v0.2.0-rc.1` et `git push origin main v0.2.0-rc.1`.
+
+2. Commit et `git push origin main`, puis `.\scripts\publier.ps1`. Le script demande la phrase secrète, attend que GitHub ait vérifié le code, pose l'étiquette, attend la publication et signe la version. Arrêté en route, il reprend où il en était. Avec `-SansSigner`, il publie seulement : la version peut être essayée avant d'être proposée. Avec `-Controle`, il n'envoie rien.
 3. Le workflow `.github/workflows/publication.yml` compile, fabrique l'installateur et le zip
    portable, calcule les empreintes et crée la version sur GitHub : en préversion si le numéro
    contient `-beta` ou `-rc`, sinon en version définitive.

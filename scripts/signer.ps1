@@ -1,10 +1,26 @@
 ﻿# Signe une version déjà publiée sur GitHub : c'est ce qui la propose aux Yorg installés.
 #   .\scripts\signer.ps1 0.1.0-rc.2
 # Tant qu'une version n'est pas signée, aucun Yorg ne la propose : essayez-la d'abord.
-param([Parameter(Mandatory)][string]$Version, [string]$Dossier = '', [string]$Cle = "$env:USERPROFILE\.yorg\cle-signature.txt", [string]$PhraseEssai = '')
+param([Parameter(Mandatory)][string]$Version, [string]$Dossier = '', [string]$Cle = "$env:USERPROFILE\.yorg\cle-signature.txt", [string]$PhraseEssai = '', [securestring]$Phrase, [switch]$VerifierPhrase)
 $ErrorActionPreference = 'Stop'
 if ($Version -notmatch '^0\.[0-9]\.\d+(-(beta|rc)\.\d+)?$') { throw "Numéro refusé : $Version (docs/versions.md)." }
 if (-not (Test-Path $Cle)) { throw "Clé introuvable : $Cle. Créez-la une fois avec .\scripts\cle.ps1" }
+
+# La clé d'abord : une phrase fausse arrête tout avant le moindre téléchargement.
+$m = @{}; Get-Content $Cle | Where-Object { $_ -match '^(\w+)=(.+)$' } | ForEach-Object { $a, $b = $_ -split '=', 2; $m[$a] = $b }
+$o = { param($n) , [Convert]::FromBase64String($m[$n]) }
+if ($PhraseEssai) { $texte = $PhraseEssai } else {
+    if (-not $Phrase) { $Phrase = Read-Host 'Phrase secrète' -AsSecureString }
+    $texte = [Runtime.InteropServices.Marshal]::PtrToStringUni([Runtime.InteropServices.Marshal]::SecureStringToGlobalAllocUnicode($Phrase))
+}
+[byte[]]$sel = & $o 'sel'; [byte[]]$iv = & $o 'iv'; [byte[]]$chiffre = & $o 'chiffre'; [byte[]]$xy = & $o 'publique'
+$derive = New-Object Security.Cryptography.Rfc2898DeriveBytes ([Text.Encoding]::UTF8.GetBytes($texte)), $sel, ([int]$m['tours']), ([Security.Cryptography.HashAlgorithmName]::SHA256)
+$aes = [Security.Cryptography.Aes]::Create(); $aes.Key = $derive.GetBytes(32); $aes.IV = $iv
+$mac = New-Object Security.Cryptography.HMACSHA256 (, $derive.GetBytes(32))
+if ([Convert]::ToBase64String($mac.ComputeHash([byte[]]($sel + $iv + $chiffre))) -cne $m['sceau']) { throw 'Phrase secrète incorrecte.' }
+$connues = Join-Path (Split-Path $PSScriptRoot -Parent) 'packaging\cle-publique.txt'
+if (-not $Dossier -and -not (Select-String -Path $connues -SimpleMatch $m['publique'] -Quiet)) { throw "Cette clé n'est pas dans packaging\cle-publique.txt : aucun Yorg n'accepterait la signature." }
+if ($VerifierPhrase) { Write-Host 'Phrase secrète correcte.'; return }
 
 # $Dossier sert aux essais : les fichiers y sont déjà, et rien n'est envoyé.
 $local = [bool]$Dossier
@@ -22,18 +38,6 @@ if (-not $local -and -not (Select-String -Path (Join-Path $Dossier 'SHA256SUMS')
 $taille = (Get-Item (Join-Path $Dossier $setup)).Length
 $avis = "yorg-maj 1`nversion=$Version`nfichier=$setup`ntaille=$taille`nsha256=$h`nnotes=$(Empreinte $notes)`n"
 Write-Host "Version à signer :"; Write-Host $avis
-
-$m = @{}; Get-Content $Cle | Where-Object { $_ -match '^(\w+)=(.+)$' } | ForEach-Object { $a, $b = $_ -split '=', 2; $m[$a] = $b }
-$o = { param($n) , [Convert]::FromBase64String($m[$n]) }
-if ($PhraseEssai) { $phrase = $PhraseEssai } else {
-    $s = Read-Host 'Phrase secrète' -AsSecureString
-    $phrase = [Runtime.InteropServices.Marshal]::PtrToStringUni([Runtime.InteropServices.Marshal]::SecureStringToGlobalAllocUnicode($s))
-}
-[byte[]]$sel = & $o 'sel'; [byte[]]$iv = & $o 'iv'; [byte[]]$chiffre = & $o 'chiffre'; [byte[]]$xy = & $o 'publique'
-$derive = New-Object Security.Cryptography.Rfc2898DeriveBytes ([Text.Encoding]::UTF8.GetBytes($phrase)), $sel, ([int]$m['tours']), ([Security.Cryptography.HashAlgorithmName]::SHA256)
-$aes = [Security.Cryptography.Aes]::Create(); $aes.Key = $derive.GetBytes(32); $aes.IV = $iv
-$mac = New-Object Security.Cryptography.HMACSHA256 (, $derive.GetBytes(32))
-if ([Convert]::ToBase64String($mac.ComputeHash([byte[]]($sel + $iv + $chiffre))) -cne $m['sceau']) { throw 'Phrase secrète incorrecte.' }
 
 $p = New-Object Security.Cryptography.ECParameters
 $p.Curve = [Security.Cryptography.ECCurve+NamedCurves]::nistP256
