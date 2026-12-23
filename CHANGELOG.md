@@ -1,6 +1,6 @@
 # Historique des versions
 
-## 0.1.0-rc.3 (à venir)
+## 0.1.0-rc.3 (candidate)
 
 - Correction : dans les paramètres, un clic pouvait aussi toucher ce qui se trouvait dessous, ouvrir un livre ou fermer la page. Même correction pour l'aide des raccourcis et les barres du mode lecture.
 - Correction : la molette fait défiler le panneau ou le menu ouvert, et non le document caché dessous.
