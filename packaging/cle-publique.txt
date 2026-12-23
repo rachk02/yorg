@@ -1,1 +1,2 @@
 # Cles publiques qui signent les mises a jour de Yorg, une par ligne (voir docs/mises-a-jour.md).
+MrimLgVSc3ceAjLVj16rm4lsETqUrVlfM2m8lq3Ph00bpSUMqi7KHZQxclrrAzTUjwcOalhJvQYOmlnaYDhhWg==
