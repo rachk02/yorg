@@ -59,7 +59,7 @@ pub fn titre_utile(t: &str) -> bool {
     let b = t.trim().to_lowercase();
     b.chars().filter(|c| c.is_alphabetic()).count() >= 3
         && !["microsoft word", "untitled", "sans titre", "document", "slide "].iter().any(|p| b.starts_with(p))
-        && ![".pdf", ".doc", ".docx", ".indd", ".qxd", ".fm", ".tex", ".dvi", ".book", ".ps"].iter().any(|s| b.ends_with(s))
+        && ![".pdf", ".doc", ".docx", ".indd", ".qxd", ".fm", ".tex", ".dvi", ".book", ".ps", ".epub", ".cbz"].iter().any(|s| b.ends_with(s))
 }
 
 /// Nom de fichier rendu lisible : « Mon_livre_de_test » devient « Mon livre de test ». Un tiret

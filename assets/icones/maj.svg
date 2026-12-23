@@ -1,5 +1,6 @@
-<!-- Hugeicons Free "CircleArrowUp01" (MIT, voir LICENCE-hugeicons.txt), calee sur les pixels par scripts/icones.py -->
+<!-- Hugeicons Free "Download01" (MIT, voir LICENCE-hugeicons.txt), calee sur les pixels par scripts/icones.py -->
 <svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
-  <path d="M1.731 9C1.731 4.985 4.985 1.731 9 1.731C13.015 1.731 16.269 4.985 16.269 9C16.269 13.015 13.015 16.269 9 16.269C4.985 16.269 1.731 13.015 1.731 9Z" />
-  <path d="M11.908 10.09C11.908 10.09 9.766 7.91 9 7.91C8.234 7.91 6.092 10.09 6.092 10.09" />
+  <path d="M2.244 12.751C2.244 13.449 2.244 13.798 2.318 14.084C2.518 14.86 3.103 15.467 3.851 15.675C4.127 15.751 4.463 15.751 5.135 15.751L12.643 15.751C13.367 15.751 13.729 15.751 14.026 15.675C14.832 15.467 15.461 14.86 15.677 14.084C15.756 13.798 15.756 13.449 15.756 12.751" />
+  <path d="M12.253 8.626C12.253 8.626 9.673 12.001 8.75 12.001C7.893 12.001 5.497 8.626 5.497 8.626" />
+  <path d="M8.75 11.251L8.75 2.251" />
 </svg>

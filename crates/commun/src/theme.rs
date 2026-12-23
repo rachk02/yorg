@@ -45,7 +45,7 @@ pub struct Reglages {
     pub animations: bool,
     /// Commentaires affiches a droite ; sinon chacun apparait pres de son passage.
     pub notes: bool,
-    /// Quand une nouvelle version sort (voir `maj::PAS_CHOISI` et la suite), et canal (1 : beta).
+    /// Quand une nouvelle version sort (voir `maj::AUTOMATIQUE` et la suite), et canal (1 : beta).
     pub maj: usize,
     pub canal: usize,
 }
@@ -56,8 +56,8 @@ impl Default for Reglages {
             teinte: 0.0, saturation: 0.0, intensite: 1.0, degrade: false, teinte2: 212.0, direction: 135.0,
             grain: 0.0, type_grain: 0, apparence: 0, marge: 2, zoom_ouverture: 0, plafond: 1, reprendre: false,
             couleur_pages: 0, mise_en_page: 0, ajout_auto: true, animations: true, notes: false,
-            // Une version beta ou candidate suit d'elle-meme le canal beta.
-            maj: 0, canal: crate::VERSION.contains('-') as usize,
+            // Installees d'office, versions stables : rien a demander.
+            maj: crate::maj::AUTOMATIQUE, canal: 0,
         }
     }
 }
@@ -92,11 +92,13 @@ impl Reglages {
                 "ajout_auto" => r.ajout_auto = v != "0",
                 "animations" => r.animations = v != "0",
                 "commentaires" => r.notes = v == "1",
-                "maj" => r.maj = u(v, 4, 0),
-                "canal" => r.canal = u(v, 2, r.canal),
+                "maj" => r.maj = u(v, 4, r.maj),
+                "canal" => r.canal = u(v, 2, 0),
                 _ => {}
             }
         }
+        // Reglages d'avant : la question n'avait pas eu de reponse.
+        if r.maj == 0 { (r.maj, r.canal) = (Self::default().maj, 0); }
         r
     }
 

@@ -2914,12 +2914,15 @@ name = "lecteur"
 version = "0.1.0-rc.1"
 dependencies = [
  "embed-resource",
+ "flate2",
  "gpui-pdf",
  "gpui-pre",
  "gpui-pre-platform",
  "image",
  "lopdf",
  "raw-window-handle",
+ "resvg 0.49.0",
+ "ttf-parser",
  "windows-sys 0.59.0",
  "yorg-commun",
 ]

@@ -16,7 +16,7 @@ bas=ArrowDown01 haut=ArrowUp01 chevron-b=ArrowDown01 gauche=ArrowLeft01 droite=A
 copier=Copy01 croix=Cancel01 dossier-plus=FolderAdd fichier=File02 fichier-plus=FileAdd general=PreferenceHorizontal info=InformationCircle lecture=BookOpen01
 memoire=Chip menu=Menu01 moins=MinusSign palette=PaintBoard plus=PlusSign recherche=Search01 reglages=Settings01 retour=ArrowLeft02 supprimer=Delete02
 traduire=Translate barre=SidebarLeft nuage=CloudDownload accueil=Home01 modifier=Edit03 imprimer=Printer cadenas=SquareLock02 annuler=Undo02 pointeur=Cursor01 stylo=Pen02 fleche=ArrowUpRight01
-cadre=Square texte=TextFont signature=Signature comparer=LayoutTwoColumn lier=Link01 maj=CircleArrowUp01""".split())
+cadre=Square texte=TextFont signature=Signature comparer=LayoutTwoColumn lier=Link01 maj=Download01""".split())
 K = 18 / 24
 
 

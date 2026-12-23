@@ -4,10 +4,10 @@
 
 Paramètres, page « Mises à jour » :
 
-- **Quand une version sort** : installer, prévenir, ou ne rien faire. Tant que rien n'est choisi, Yorg ne se connecte pas.
-- **Versions** : stables (définitives seulement) ou bêta (bêta, candidates et définitives). Yorg ne revient jamais à une version plus ancienne.
+- **Quand une version sort** : installer (réglage de départ), prévenir, ou ne rien faire. Avec le dernier, Yorg ne se connecte pas.
+- **Versions** : stables (définitives seulement, réglage de départ) ou bêta (bêta, candidates et définitives). Yorg ne revient jamais à une version plus ancienne.
 
-Yorg vérifie une fois par jour au plus. La nouvelle version est téléchargée pendant la lecture, reprend après une coupure, et attend votre accord sur une connexion au forfait. Elle s'installe quand Yorg se ferme, jamais pendant la lecture. « Redémarrer maintenant » installe tout de suite et rouvre les mêmes onglets.
+Un point sur « Paramètres » signale une version prête, ou des nouveautés à lire après une mise à jour. Yorg vérifie une fois par jour au plus. La nouvelle version est téléchargée pendant la lecture, reprend après une coupure, et attend votre accord sur une connexion au forfait. Elle s'installe quand Yorg se ferme, jamais pendant la lecture. « Redémarrer maintenant » installe tout de suite et rouvre les mêmes onglets.
 
 La version portable est seulement prévenue : elle se remplace à la main.
 
@@ -24,7 +24,7 @@ La version portable est seulement prévenue : elle se remplace à la main.
 1. **Une seule fois** : `.\scripts\cle.ps1` crée la clé. Copier `%USERPROFILE%\.yorg\cle-signature.txt` sur une clé USB rangée ailleurs, puis envoyer `packaging\cle-publique.txt` dans le dépôt.
 2. Publier la version comme d'habitude (`docs/versions.md`). À ce stade, aucun Yorg ne la propose.
 3. L'installer à la main et l'essayer.
-4. `.\scripts\signer.ps1 0.1.0-rc.2` vérifie l'installateur publié, le signe et ajoute `yorg-X-maj.txt` et `yorg-X-maj.sig` à la version. Les Yorg installés la proposent alors.
+4. `.\scripts\signer.ps1 0.1.0-rc.2` vérifie l'installateur publié, le signe et ajoute `yorg-X-maj.txt` et `yorg-X-maj.sig` à la version. Les Yorg installés la proposent alors : une version bêta ou candidate, seulement à ceux qui ont choisi « Bêta ».
 
 Pour arrêter la diffusion d'une version, supprimer son fichier `.sig` sur GitHub. Les Yorg qui l'ont déjà installée la gardent : il faut alors publier un correctif.
 

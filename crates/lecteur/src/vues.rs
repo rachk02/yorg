@@ -381,7 +381,7 @@ impl Lecteur {
                 })));
         }
         l.child(div().px(px(10.)).pt(px(12.)).flex().flex_wrap().gap(px(6.))
-            .child(bouton_texte("notes-copie", "Enregistrer une copie du PDF", p)
+            .child(bouton_texte("notes-copie", "Enregistrer une copie en PDF", p)
                 .on_click(cx.listener(|this, _, window, cx| this.enregistrer_copie(window, cx))))
             .child(bouton_texte("notes-copier", "Tout copier en Markdown", p)
                 .on_click(cx.listener(|this, _, _, cx| this.exporter_surlignages(cx))))).into_any_element()
@@ -1031,7 +1031,7 @@ fn ecrire_copie(source: &std::path::Path, cible: &std::path::Path, notes: Vec<Su
 /// La copie en memoire : ses octets, le document relu, et le nombre de passages introuvables.
 type Copie = (Arc<Vec<u8>>, Arc<gpui_pdf::Document>, usize);
 fn fabriquer_copie(source: &std::path::Path, notes: Vec<Surlignage>, rubans: Vec<(usize, String)>, reponses: Vec<(String, String)>, dessins: Vec<dessin::Trait>) -> Result<Copie, String> {
-    let mut octets = fs::read(source).map_err(|e| format!("Le PDF n'a pas pu être lu ({e})."))?;
+    let mut octets = documents::lire(source)?;
     if !reponses.is_empty() { octets = formulaire::remplir(&octets, &reponses, false)?; }
     let doc = gpui_pdf::parse(Arc::new(octets.clone())).map_err(|e| match e {
         gpui_pdf::LoadError::Locked => copie::PROTEGE.to_string(),

@@ -18,8 +18,10 @@ mod champ;
 mod comparer;
 mod copie;
 mod dessin;
+mod documents;
 mod formulaire;
 mod imprimer;
+mod livre;
 mod maison;
 mod mises_a_jour;
 mod pages;
@@ -249,10 +251,11 @@ fn enregistrer_couverture(doc: &gpui_pdf::Document, f: &PathBuf) {
 }
 
 /// Fiche du livre : metadonnees du PDF, puis XMP, puis page de copyright.
-fn faire_fiche(doc: &gpui_pdf::Document) -> Fiche {
+fn faire_fiche(doc: &gpui_pdf::Document, c: &std::path::Path) -> Fiche {
     let i = gpui_pdf::infos_document(doc);
     let (xmp, langue) = gpui_pdf::xmp_et_langue(doc);
     let mut f = Fiche::default();
+    let livre = genre_livre(c);
     f.mettre("Titre", i.titre.filter(|t| titre_utile(t)));
     f.mettre("Auteur", i.auteur);
     if let Some(x) = &xmp { f.completer_xmp(x); }
@@ -263,12 +266,13 @@ fn faire_fiche(doc: &gpui_pdf::Document) -> Fiche {
     let texte: String = (0..n.min(12)).filter_map(|p| gpui_pdf::extract_page_text(doc, p)).map(|t| t.text() + "\n").collect();
     f.completer_texte(&texte);
     f.mettre("Pages", Some(n.to_string()));
-    f.mettre("Format", i.format.map(format_papier));
+    // Les pages d'un livre sont faites par Yorg : leur format ne dit rien du fichier.
+    f.mettre("Format", livre.map(str::to_string).or(i.format.map(format_papier)));
     f.mettre("Créé le", i.cree);
     f.mettre("Modifié le", i.modifie);
     f.mettre("Créé avec", i.createur);
     f.mettre("Producteur", i.producteur);
-    f.mettre("Version", Some(format!("PDF {}", i.version)));
+    f.mettre("Version", livre.is_none().then(|| format!("PDF {}", i.version)));
     f
 }
 /// Couverture et fiche d'un document, si elles manquent.
@@ -276,7 +280,7 @@ fn garnir(doc: &gpui_pdf::Document, c: &std::path::Path) {
     let (couv, fic) = (fichier_couverture(c), chemin_fiche(&dossier_donnees(), c));
     if !fic.is_file() {
         let _ = fs::create_dir_all(dossier_donnees().join("fiches"));
-        let _ = fs::write(&fic, faire_fiche(doc).coder());
+        let _ = fs::write(&fic, faire_fiche(doc, c).coder());
     }
     if !couv.is_file() { enregistrer_couverture(doc, &couv); }
 }
@@ -287,7 +291,7 @@ fn produire_couvertures(liste: Vec<PathBuf>, cx: &mut App) {
     cx.background_executor().spawn(async move {
         for c in liste {
             if en_ligne(&c) || (fichier_couverture(&c).is_file() && chemin_fiche(&dossier_donnees(), &c).is_file()) { continue; }
-            let Ok(o) = fs::read(&c) else { continue };
+            let Ok(o) = documents::lire(&c) else { continue };
             let Ok(doc) = gpui_pdf::parse_with_password(Arc::new(o), "") else { continue };
             garnir(&doc, &c);
         }
@@ -687,6 +691,7 @@ fn lire_signets(chemin: &std::path::Path) -> Vec<usize> {
 fn nom_court(p: &std::path::Path) -> SharedString {
     p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default().into()
 }
+/// Nom d'une copie : toujours un PDF.
 fn est_pdf(p: &std::path::Path) -> bool {
     p.extension().map(|e| e.eq_ignore_ascii_case("pdf")).unwrap_or(false)
 }
@@ -1015,6 +1020,7 @@ impl Lecteur {
                 .child(icone(ico, if actif { p.accent } else { p.texte }, 18.))
                 .child(nom)
                 .when(actif, |d| d.child(icone("i/coche.svg", p.texte, 18.)))
+                .when(id == "m-reglages" && self.maj_a_signaler(), |d| d.child(point()))
                 .child(div().ml_auto().text_size(px(11.)).text_color(p.texte_pale).child(touche))
         };
         let trait_ = || div().flex_none().mx(px(14.)).my(px(5.)).h(px(1.)).bg(p.bordure);
@@ -1357,7 +1363,7 @@ impl Lecteur {
         if mode == "reglages" {
             self.mode_reglages = true;
             self.relire_maj(cx);
-            if chemin.is_some_and(|c| c == std::path::Path::new("maj")) { self.ouvrir_maj(window, cx) } else { self.ouvrir_reglages(window, cx) }
+            self.ouvrir_reglages(window, cx);
         } else if mode == "onglets" {
             let liste = txt.lines().skip(2).map(|l| PathBuf::from(l.trim())).filter(|p| p.is_file()).collect();
             self.panneau_reglages = false;
@@ -1499,7 +1505,7 @@ impl Lecteur {
         for c in &chemins {
             if c.is_dir() {
                 self.biblio.ajouter_dossier(c);
-            } else if est_pdf(c) {
+            } else if est_document(c) {
                 self.biblio.ajouter_fichier(c);
                 pdfs.push(c.clone());
             }
@@ -1733,7 +1739,7 @@ impl Lecteur {
         let mut liste = div().flex().flex_col().gap(px(1.));
         if self.biblio.est_vide() {
             liste = liste.child(div().px(px(8.)).py(px(6.)).text_size(px(12.)).text_color(p.texte_pale)
-                .child("Ajoutez des PDF ou un dossier : ils resteront listés ici."));
+                .child("Ajoutez des documents ou un dossier : ils resteront listés ici."));
         }
         // Un dossier se deplie et se replie en douceur : ses lignes glissent sous son nom.
         let mut i = 0;
@@ -1777,7 +1783,6 @@ impl Lecteur {
             } else {
                 div().id("defil").flex_1().min_h_0().px(px(8.)).pt(px(4.)).pb(px(8.)).overflow_y_scroll().child(liste).into_any_element()
             })
-            .children(self.pastille_maj(p, cx))
             .into_any_element()
     }
 
@@ -1822,7 +1827,7 @@ impl Lecteur {
     fn ligne_dossier(&self, i: usize, k: usize, t: f32, p: Pal, cx: &mut Context<Self>) -> impl IntoElement {
         let d = &self.biblio.dossiers[k];
         let nom: SharedString = nom_affiche(&d.chemin).into();
-        let complet: SharedString = format!("{} · {} PDF", d.chemin.display(), d.fichiers.len()).into();
+        let complet: SharedString = format!("{} · {} document{}", d.chemin.display(), d.fichiers.len(), if d.fichiers.len() > 1 { "s" } else { "" }).into();
         div()
             .id(("biblio", i))
             .group("ligne")
@@ -1864,7 +1869,8 @@ impl Lecteur {
                     .when(!actif, |d| d.doux(format!("rubrique-{i}"), p.survol).hover(move |s| s.text_color(p.texte)))
                     .child(icone(ico, p.texte, 18.))
                     .child(*nom)
-                    .on_click(cx.listener(move |this, _, _, cx| { this.rubrique = i; cx.notify(); })),
+                    .when(i == mises_a_jour::RUBRIQUE && self.maj_a_signaler(), |d| d.child(div().flex_1()).child(point()))
+                    .on_click(cx.listener(move |this, _, _, cx| { this.rubrique = i; if i == mises_a_jour::RUBRIQUE { this.nouveautes_vues(); } cx.notify(); })),
             );
         }
         div()
@@ -2176,12 +2182,12 @@ impl Lecteur {
         match self.rubrique {
             0 => {
                 let demarrage = Self::carte(p)
-                    .child(Self::ligne("Rouvrir le dernier document", "Au lancement, reprendre le dernier PDF à la page où vous l'aviez laissé", self.interrupteur("reprendre", r.reprendre, |r| r.reprendre = !r.reprendre, p, cx), p));
+                    .child(Self::ligne("Rouvrir le dernier document", "Au lancement, reprendre le dernier document à la page où vous l'aviez laissé", self.interrupteur("reprendre", r.reprendre, |r| r.reprendre = !r.reprendre, p, cx), p));
                 let n = self.biblio.nombre_fichiers();
                 let nd = self.biblio.dossiers.len();
                 let contenu = format!("{} document{}, {} dossier{} suivi{}", n, if n > 1 { "s" } else { "" }, nd, if nd > 1 { "s" } else { "" }, if nd > 1 { "s" } else { "" });
                 let biblio = Self::carte(p)
-                    .child(Self::ligne("Ajouter les documents ouverts", "Un PDF ouvert depuis l'Explorateur ou glissé dans la fenêtre rejoint la bibliothèque", self.interrupteur("ajout-auto", r.ajout_auto, |r| r.ajout_auto = !r.ajout_auto, p, cx), p))
+                    .child(Self::ligne("Ajouter les documents ouverts", "Un document ouvert depuis l'Explorateur ou glissé dans la fenêtre rejoint la bibliothèque", self.interrupteur("ajout-auto", r.ajout_auto, |r| r.ajout_auto = !r.ajout_auto, p, cx), p))
                     .child(Self::ligne("Contenu", contenu, div().flex().gap(px(6.))
                         .child(bouton_texte("rg-fichiers", "Ajouter des fichiers", p).on_click(cx.listener(|this, _, window, cx| this.demander_fichier(window, cx))))
                         .child(bouton_texte("rg-dossier", "Ajouter un dossier", p).on_click(cx.listener(|this, _, window, cx| this.demander_dossier(window, cx)))), p));
@@ -2301,7 +2307,7 @@ impl Lecteur {
                     .child(img("logo.png").size(px(72.)).flex_none())
                     .child(div().flex().flex_col().gap(px(3.))
                         .child(div().text_size(px(20.)).font_weight(FontWeight::SEMIBOLD).text_color(p.texte).child("Yorg"))
-                        .child(div().text_color(p.texte_doux).child("Un lecteur PDF léger pour Windows"))
+                        .child(div().text_color(p.texte_doux).child("Un lecteur léger de PDF, EPUB et CBZ pour Windows"))
                         .child(div().text_size(px(12.)).text_color(p.texte_pale).child(format!("Version {version} · Édité par Mcarre"))));
                 let texte_droite = |t: String| div().text_size(px(12.)).text_color(p.texte_doux).child(t);
                 let projet = Self::carte(p)
@@ -2395,6 +2401,9 @@ const RUBRIQUES: &[(&str, &str)] = &[
     ("Mises à jour", "i/maj.svg"),
     ("À propos", "i/info.svg"),
 ];
+
+/// Petit point : il y a quelque chose a voir la.
+fn point() -> gpui::Div { div().flex_none().size(px(7.)).rounded_full().bg(h(0xd9622b)) }
 
 /// Bouton texte discret (« Ouvrir », « Réinitialiser »...), comme dans Quiet et Arke.
 fn bouton_texte(id: &'static str, texte: &'static str, p: Pal) -> gpui::Stateful<gpui::Div> {
@@ -2876,6 +2885,7 @@ fn main() {
     // Un PDF passe en argument ("Ouvrir avec") est ouvert directement.
     let args = lire_args();
     plafonner_memoire();
+    let _ = gpui_pdf::LECTURE.set(documents::lire);
     if let Some(pid) = args.attente { VEILLE_PID.store(pid, Ordering::Relaxed); }
 
     gpui_platform::application().with_assets(Icones).run(move |cx: &mut App| {
@@ -2997,7 +3007,7 @@ mod essais {
             };
             let lecture = t.elapsed();
             let plan = gpui_pdf::outline(&doc);
-            println!("{}", faire_fiche(&doc).coder().lines().map(|l| format!("    {}\n", l.chars().take(150).collect::<String>())).collect::<String>());
+            println!("{}", faire_fiche(&doc, &f).coder().lines().map(|l| format!("    {}\n", l.chars().take(150).collect::<String>())).collect::<String>());
             let liens: Vec<_> = gpui_pdf::page_links(&doc).into_iter().flatten().collect();
             println!("{} : {} pages, lecture {} ms, plan {} dont {} actifs, liens {} dont {} internes, total {} ms",
                 nom_court(&f), doc.pages().len(), lecture.as_millis(), plan.len(), plan.iter().filter(|o| o.page.is_some()).count(), liens.len(),

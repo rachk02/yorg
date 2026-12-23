@@ -54,10 +54,20 @@ Root: HKCU; Subkey: "Software\Classes\Yorg.pdf"; ValueType: string; ValueData: "
 Root: HKCU; Subkey: "Software\Classes\Yorg.pdf\DefaultIcon"; ValueType: string; ValueData: "{app}\Yorg.exe,0"
 Root: HKCU; Subkey: "Software\Classes\Yorg.pdf\shell\open\command"; ValueType: string; ValueData: """{app}\Yorg.exe"" ""%1"""
 Root: HKCU; Subkey: "Software\Classes\.pdf\OpenWithProgids"; ValueType: string; ValueName: "Yorg.pdf"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\Yorg.epub"; ValueType: string; ValueData: "Livre EPUB"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Yorg.epub\DefaultIcon"; ValueType: string; ValueData: "{app}\Yorg.exe,0"
+Root: HKCU; Subkey: "Software\Classes\Yorg.epub\shell\open\command"; ValueType: string; ValueData: """{app}\Yorg.exe"" ""%1"""
+Root: HKCU; Subkey: "Software\Classes\.epub\OpenWithProgids"; ValueType: string; ValueName: "Yorg.epub"; ValueData: ""; Flags: uninsdeletevalue
+Root: HKCU; Subkey: "Software\Classes\Yorg.cbz"; ValueType: string; ValueData: "Bande dessinée CBZ"; Flags: uninsdeletekey
+Root: HKCU; Subkey: "Software\Classes\Yorg.cbz\DefaultIcon"; ValueType: string; ValueData: "{app}\Yorg.exe,0"
+Root: HKCU; Subkey: "Software\Classes\Yorg.cbz\shell\open\command"; ValueType: string; ValueData: """{app}\Yorg.exe"" ""%1"""
+Root: HKCU; Subkey: "Software\Classes\.cbz\OpenWithProgids"; ValueType: string; ValueName: "Yorg.cbz"; ValueData: ""; Flags: uninsdeletevalue
 Root: HKCU; Subkey: "Software\Mcarre\Yorg"; Flags: uninsdeletekey
 Root: HKCU; Subkey: "Software\Mcarre\Yorg\Capabilities"; ValueType: string; ValueName: "ApplicationName"; ValueData: "Yorg"
-Root: HKCU; Subkey: "Software\Mcarre\Yorg\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Lecteur PDF"
+Root: HKCU; Subkey: "Software\Mcarre\Yorg\Capabilities"; ValueType: string; ValueName: "ApplicationDescription"; ValueData: "Lecteur de PDF, EPUB et CBZ"
 Root: HKCU; Subkey: "Software\Mcarre\Yorg\Capabilities\FileAssociations"; ValueType: string; ValueName: ".pdf"; ValueData: "Yorg.pdf"
+Root: HKCU; Subkey: "Software\Mcarre\Yorg\Capabilities\FileAssociations"; ValueType: string; ValueName: ".epub"; ValueData: "Yorg.epub"
+Root: HKCU; Subkey: "Software\Mcarre\Yorg\Capabilities\FileAssociations"; ValueType: string; ValueName: ".cbz"; ValueData: "Yorg.cbz"
 Root: HKCU; Subkey: "Software\RegisteredApplications"; ValueType: string; ValueName: "Yorg"; ValueData: "Software\Mcarre\Yorg\Capabilities"; Flags: uninsdeletevalue
 #endif
 

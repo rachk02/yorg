@@ -14,10 +14,14 @@ yorg-commun = { path = "../commun" }
 gpui = { package = "gpui-pre", version = "=0.3.16" }
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.16" }
 gpui-pdf = { path = "../../vendor/gpui-pdf", features = ["search"] }
-image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp"] }
 raw-window-handle = "0.6"
 # Copie annotee : ecriture des surlignages et commentaires dans un PDF.
 lopdf = { version = "0.47", default-features = false }
+# Livres EPUB et CBZ : archives, polices et dessins vectoriels.
+flate2 = "1"
+ttf-parser = "0.25"
+resvg = { version = "0.49", default-features = false, features = ["text"] }
 # Impression : imprimantes de Windows et envoi des pages.
 windows-sys = { version = "0.59", features = ["Win32_Foundation", "Win32_Graphics_Gdi", "Win32_Graphics_Printing", "Win32_Security", "Win32_Storage_Xps"] }
 

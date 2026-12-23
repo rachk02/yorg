@@ -10,11 +10,17 @@ pub fn cle_nom(p: &Path) -> String {
     p.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default()
 }
 
-pub fn est_pdf_chemin(p: &Path) -> bool {
-    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
+/// Livre transforme en PDF a l'ouverture (EPUB, CBZ) : son genre, tel qu'on l'affiche.
+pub fn genre_livre(p: &Path) -> Option<&'static str> {
+    let e = p.extension()?;
+    ["EPUB", "CBZ"].into_iter().find(|g| e.eq_ignore_ascii_case(g))
+}
+/// Document que Yorg sait ouvrir.
+pub fn est_document(p: &Path) -> bool {
+    p.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf")) || genre_livre(p).is_some()
 }
 
-/// Les PDF d'un dossier et de ses sous-dossiers (deux niveaux), tries par nom.
+/// Les documents d'un dossier et de ses sous-dossiers (deux niveaux), tries par nom.
 pub fn pdfs_du_dossier(d: &Path) -> Vec<PathBuf> {
     fn parcourir(d: &Path, profondeur: u32, sortie: &mut Vec<PathBuf>) {
         let Ok(it) = std::fs::read_dir(d) else { return };
@@ -24,7 +30,7 @@ pub fn pdfs_du_dossier(d: &Path) -> Vec<PathBuf> {
             let Ok(t) = e.file_type() else { continue };
             if t.is_dir() {
                 if profondeur > 0 && !cle_nom(&p).starts_with('.') { parcourir(&p, profondeur - 1, sortie); }
-            } else if est_pdf_chemin(&p) {
+            } else if est_document(&p) {
                 sortie.push(p);
             }
         }

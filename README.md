@@ -4,7 +4,7 @@
 
 Français | [English](README.en.md)
 
-**Lecteur PDF léger pour Windows, écrit en Rust avec GPUI.** Un accueil en grille de couvertures, une bibliothèque dans la barre latérale, un lecteur qui s'ouvre instantanément.
+**Lecteur léger de PDF, EPUB et CBZ pour Windows, écrit en Rust avec GPUI.** Un accueil en grille de couvertures, une bibliothèque dans la barre latérale, un lecteur qui s'ouvre instantanément.
 
 ![Licence GPL-3.0](https://img.shields.io/badge/licence-GPL--3.0-blue) ![Windows](https://img.shields.io/badge/plateforme-Windows-0078D6) ![Rust et GPUI](https://img.shields.io/badge/Rust-GPUI-orange) ![Version 0.1.0-rc.1](https://img.shields.io/badge/version-0.1.0--rc.1-lightgrey)
 
@@ -28,7 +28,7 @@ Dossiers suivis dépliables et fichiers ajoutés dans la barre latérale. L'accu
 
 ### Onglets
 
-Chaque PDF s'ouvre dans son onglet ; un document déjà ouvert revient au premier plan. Les onglets se déplacent à la souris et se ferment avec leur croix, un clic du milieu ou Ctrl+W ; le bouton maison pose la bibliothèque par-dessus la lecture, sans les fermer, et la croix de la fenêtre ferme Yorg. Seuls les deux derniers onglets quittés restent prêts en mémoire, sans leurs images : les autres se rouvrent à la page où vous les aviez laissés.
+Chaque document s'ouvre dans son onglet ; un document déjà ouvert revient au premier plan. Les onglets se déplacent à la souris et se ferment avec leur croix, un clic du milieu ou Ctrl+W ; le bouton maison pose la bibliothèque par-dessus la lecture, sans les fermer, et la croix de la fenêtre ferme Yorg. Seuls les deux derniers onglets quittés restent prêts en mémoire, sans leurs images : les autres se rouvrent à la page où vous les aviez laissés.
 
 ### Lire
 
@@ -36,7 +36,7 @@ Défilement doux, sauts animés, recherche dans le document, zoom, mode lecture,
 
 [![Lecture d'un document dans Yorg, avec un ruban, un passage surligné et un commentaire](docs/captures/lecture.png)](docs/captures/lecture.png)
 
-Un PDF protégé demande son mot de passe, que Yorg ne garde pas. L'impression (Ctrl+P) montre la feuille telle qu'elle sortira : pages choisies, couleur ou noir et blanc, recto verso, papier, sens, 1, 2 ou 4 pages par feuille. La lecture continue pendant ce temps.
+Les livres EPUB et les bandes dessinées CBZ s'ouvrent comme un PDF : Yorg les met en pages à l'ouverture, en mémoire, sans toucher au fichier. Recherche, plan, notes, comparaison et impression fonctionnent donc de la même façon. Limites actuelles : la taille du texte ne se change qu'avec le zoom, les polices du livre ne sont pas utilisées, l'arabe, l'hébreu et les écritures indiennes sont refusés, ainsi que les livres verrouillés (DRM) et les CBR. Un PDF protégé demande son mot de passe, que Yorg ne garde pas. L'impression (Ctrl+P) montre la feuille telle qu'elle sortira : pages choisies, couleur ou noir et blanc, recto verso, papier, sens, 1, 2 ou 4 pages par feuille. La lecture continue pendant ce temps.
 
 ### Annoter
 
@@ -56,7 +56,7 @@ Deux documents, ou deux endroits du même, s'affichent côte à côte. Leur déf
 
 ### Remplir et ranger
 
-Un formulaire PDF se remplit dans la page : texte, cases, choix et listes. « Ranger les pages » (Ctrl+Maj+P) les montre toutes : on les glisse, on les tourne, on en retire ou on en extrait, et on y ajoute un autre PDF. Dans les deux cas, l'original reste intact et le résultat va dans une copie.
+Un formulaire PDF se remplit dans la page : texte, cases, choix et listes. « Ranger les pages » (Ctrl+Maj+P) les montre toutes : on les glisse, on les tourne, on en retire ou on en extrait, et on y ajoute un autre document. Dans les deux cas, l'original reste intact et le résultat va dans une copie.
 
 [![Rangement des pages : toutes les pages du document en miniatures](docs/captures/ranger.png)](docs/captures/ranger.png)
 
@@ -82,7 +82,7 @@ F1 affiche la liste dans l'application.
 
 | Touches | Action |
 | --- | --- |
-| Ctrl+O | Ouvrir des PDF (ils rejoignent la bibliothèque) |
+| Ctrl+O | Ouvrir des documents (ils rejoignent la bibliothèque) |
 | Ctrl+Maj+O | Ajouter un dossier à la bibliothèque |
 | Ctrl+W | Fermer l'onglet (le dernier ramène à la bibliothèque) |
 | Alt+Origine | Bibliothèque par-dessus la lecture |
@@ -151,17 +151,17 @@ Mesures faites dans le Gestionnaire des tâches, sur le PC de l'auteur. Elles ne
 | PDF de 150 pages, plafond de 44 Mo | pic de 38,7 Mo |
 | PDF de 500 pages, plafond de 44 Mo | pic de 38,4 Mo |
 
-Taille des exécutables : `Yorg.exe` 1 132 032 octets, `visualiseur.exe` 20 264 448 octets.
+Taille des exécutables : `Yorg.exe` 1 100 288 octets, `visualiseur.exe` 20 841 472 octets.
 
 ## Où sont vos fichiers
 
-- Vos PDF restent là où ils sont : Yorg ne les copie pas et ne les déplace pas.
+- Vos documents restent là où ils sont : Yorg ne les copie pas et ne les déplace pas.
 - La bibliothèque, les positions de lecture, les rubans et les réglages sont dans `%APPDATA%\LecteurPDF`, avec un dossier par sujet : `surlignages` (surlignages et commentaires), `dessins`, `signatures`, `reponses` (formulaires), `couvertures` et `fiches`.
 - Retirer un document de la bibliothèque ne supprime jamais le fichier.
 
 ## Confidentialité
 
-Yorg n'a ni compte ni serveur : vos documents et vos notes ne sont jamais envoyés. Deux choses seulement se connectent à Internet. Les mises à jour, si vous les activez, demandent à GitHub une fois par jour au plus s'il existe une nouvelle version. Et Rechercher sur le web et Traduire, dans la barre de sélection, ouvrent Google dans votre navigateur, seulement quand vous cliquez dessus.
+Yorg n'a ni compte ni serveur : vos documents et vos notes ne sont jamais envoyés. Deux choses seulement se connectent à Internet. Les mises à jour demandent à GitHub une fois par jour au plus s'il existe une nouvelle version ; un réglage les arrête. Et Rechercher sur le web et Traduire, dans la barre de sélection, ouvrent Google dans votre navigateur, seulement quand vous cliquez dessus.
 
 ## Installation
 
@@ -171,7 +171,7 @@ Une première préversion (0.1.0-rc.1) est à télécharger dans les Releases du
 
 ## Mises à jour
 
-Dans les paramètres, choisissez si Yorg installe les nouvelles versions, vous prévient seulement ou ne fait rien, et si vous voulez les versions stables ou bêta. Une mise à jour se télécharge pendant la lecture, est vérifiée avec une signature et s'installe quand vous fermez Yorg. Détails : [docs/mises-a-jour.md](docs/mises-a-jour.md).
+Yorg installe de lui-même les nouvelles versions stables. Dans les paramètres, vous pouvez préférer être prévenu, tout arrêter, ou suivre les versions bêta. Une mise à jour se télécharge pendant la lecture, est vérifiée avec une signature et s'installe quand vous fermez Yorg. Détails : [docs/mises-a-jour.md](docs/mises-a-jour.md).
 
 ## Compiler depuis les sources
 

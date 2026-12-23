@@ -84,7 +84,7 @@ fn ecrire_pages(sources: Vec<(PathBuf, Vec<(f32, f32)>)>, plan: Vec<pages::Feuil
     if sources.iter().any(|s| meme(&s.0, cible)) { return Err("Choisissez un autre nom : l'original n'est jamais remplacé.".into()); }
     if ouverts.iter().any(|c| meme(c, cible)) { return Err("Ce fichier est ouvert dans Yorg : choisissez un autre nom, ou fermez son onglet.".into()); }
     let mut octets = Vec::new();
-    for (c, _) in &sources { octets.push(fs::read(c).map_err(|e| format!("Le PDF n'a pas pu être lu ({e})."))?); }
+    for (c, _) in &sources { octets.push(documents::lire(c)?); }
     if !reponses.is_empty() { octets[0] = formulaire::remplir(&octets[0], &reponses, false)?; }
     let sortie = Arc::new(pages::composer(&octets.iter().map(|o| &o[..]).collect::<Vec<_>>(), &plan)?);
     // Relu avant d'etre pose : chaque page doit avoir la taille et le sens prevus.
@@ -194,9 +194,9 @@ impl Lecteur {
     pub fn ajouter_fichiers(&mut self, chemins: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
         let g = self.rangement.generation;
         cx.spawn_in(window, async move |this, cx| {
-            for c in chemins.into_iter().filter(|c| est_pdf(c)) {
+            for c in chemins.into_iter().filter(|c| est_document(c)) {
                 let f = c.clone();
-                let lu = cx.background_executor().spawn(async move { gpui_pdf::parse(Arc::new(fs::read(f).ok()?)).ok() }).await;
+                let lu = cx.background_executor().spawn(async move { gpui_pdf::parse(Arc::new(documents::lire(&f).ok()?)).ok() }).await;
                 let _ = this.update_in(cx, |this, window, cx| {
                     if this.rangement.generation != g || !this.rangement.ouvert { return; }
                     let Some(doc) = lu else { return this.avertir(format!("« {} » n'a pas pu être ajouté : il est protégé ou abîmé.", nom_court(&c)), None, cx) };
@@ -355,7 +355,7 @@ impl Lecteur {
                 .child(actif(bouton_icone("rg-retirer", "i/supprimer.svg", false, "Retirer ces pages (Suppr)", p), c > 0).on_click(cx.listener(|this, _, _, cx| this.retirer_pages(cx))))
                 .child(actif(bouton_icone("rg-annuler", "i/annuler.svg", false, "Annuler (Ctrl+Z)", p), !r.passe.is_empty()).on_click(cx.listener(|this, _, _, cx| this.annuler_pages(cx))))
                 .child(div().w(px(1.)).h(px(20.)).mx(px(4.)).bg(p.bordure))
-                .child(bouton_icone("rg-ajouter", "i/fichier-plus.svg", false, "Ajouter les pages d'un autre PDF", p).on_click(cx.listener(|this, _, window, cx| this.ajouter_pdf(window, cx))))
+                .child(bouton_icone("rg-ajouter", "i/fichier-plus.svg", false, "Ajouter les pages d'un autre document", p).on_click(cx.listener(|this, _, window, cx| this.ajouter_pdf(window, cx))))
                 .child(actif(bouton_texte("rg-extraire", "Extraire", p), c > 0).on_click(cx.listener(|this, _, window, cx| if !this.rangement.choix.is_empty() { this.sauver_pages(true, window, cx) })))
                 .child(div().id("rg-enregistrer").flex_none().h(px(28.)).px(px(12.)).flex().items_center().rounded(px(7.)).bg(p.texte).text_color(p.contenu)
                     .text_size(px(12.)).font_weight(FontWeight::MEDIUM).when(change && !r.ecriture, |d| d.cursor_pointer()).when(!change || r.ecriture, |d| d.opacity(0.35))
@@ -394,7 +394,7 @@ impl Lecteur {
         let s = survol(&cle);
         let ids: Vec<u64> = if choisie { r.feuilles.iter().map(|f| f.id).filter(|x| r.choix.contains(x)).collect() } else { vec![id] };
         // D'ou vient la page, quand elle n'est plus a sa place.
-        let origine: Option<String> = if f.source > 0 { Some(format!("{}, p. {}", r.sources[f.source].nom.trim_end_matches(".pdf"), f.page + 1)) } else if f.page != i { Some(format!("était p. {}", f.page + 1)) } else { None };
+        let origine: Option<String> = if f.source > 0 { Some(format!("{}, p. {}", Path::new(&r.sources[f.source].nom).file_stem().unwrap_or_default().to_string_lossy(), f.page + 1)) } else if f.page != i { Some(format!("était p. {}", f.page + 1)) } else { None };
         let bulle: SharedString = if ids.len() > 1 { format!("{} pages", ids.len()) } else { format!("Page {}", i + 1) }.into();
         let zone = |apres: bool, cx: &mut Context<Self>| div().absolute().top_0().h(px(H)).w(px(L / 2. + ECART / 2.)).map(|d| if apres { d.right(px(-ECART / 2.)).border_r_2() } else { d.left(px(-ECART / 2.)).border_l_2() })
             .border_color(gpui::transparent_black())

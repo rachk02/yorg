@@ -988,6 +988,10 @@ pub enum PdfEvent {
     },
 }
 
+/// Ajout lecteur-pdf : lit un document a la place de `fs::read` (livres transformes en PDF).
+/// Rend les octets d'un PDF, ou une phrase a montrer.
+pub static LECTURE: std::sync::OnceLock<fn(&std::path::Path) -> Result<Vec<u8>, String>> = std::sync::OnceLock::new();
+
 /// Construct with [`PdfView::new`] inside `cx.new`; it loads and measures the file
 /// off-thread. Render the resulting `Entity<PdfView>` like any child view. Call
 /// [`release`](PdfView::release) before dropping it (e.g. when its tab closes) to
@@ -1199,7 +1203,10 @@ impl PdfView {
             let loaded = cx
                 .background_executor()
                 .spawn(async move {
-                    let bytes = Arc::new(std::fs::read(&load_path).map_err(|e| e.to_string())?);
+                    let bytes = Arc::new(match LECTURE.get() {
+                        Some(lire) => lire(&load_path)?,
+                        None => std::fs::read(&load_path).map_err(|e| format!("Le fichier n'a pas pu être lu ({e})."))?,
+                    });
                     Ok::<_, String>((bytes.clone(), prepare(bytes, "")))
                 })
                 .await;
@@ -1208,7 +1215,7 @@ impl PdfView {
                 Err(e) => {
                     log::error!("read pdf: {e}");
                     let _ = this.update(cx, |this, cx| {
-                        this.fail_load(format!("Le fichier n'a pas pu être lu ({e})."), cx);
+                        this.fail_load(e, cx);
                     });
                     return;
                 }
@@ -4443,7 +4450,7 @@ fn load_failed(
         .child(
             div()
                 .text_color(style.placeholder_fg)
-                .child("Ce PDF ne s'ouvre pas"),
+                .child("Ce document ne s'ouvre pas"),
         )
         .child(
             div()

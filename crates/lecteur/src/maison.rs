@@ -253,15 +253,16 @@ impl Lecteur {
             .child(div().w(px(230.)).min_w(px(90.)).h(px(30.)).px(px(9.)).flex().items_center().gap(px(7.)).rounded(px(8.)).bg(p.survol).overflow_hidden()
                 .child(icone("i/recherche.svg", p.texte_pale, 18.))
                 .child(div().flex_1().min_w_0().line_height(px(20.)).children(champ)))
-            .child(bouton_icone("maison-fichiers", "i/fichier-plus.svg", false, "Ajouter des PDF (Ctrl+O)", p)
+            .child(bouton_icone("maison-fichiers", "i/fichier-plus.svg", false, "Ajouter des documents (Ctrl+O)", p)
                 .on_click(cx.listener(|this, _, window, cx| this.demander_fichier(window, cx))))
             .child(bouton_icone("maison-dossier", "i/dossier-plus.svg", false, "Ajouter un dossier (Ctrl+Maj+O)", p)
                 .on_click(cx.listener(|this, _, window, cx| this.demander_dossier(window, cx))))
             .child(bouton_texte("maison-gerer", "Gérer", p)
                 .tooltip(move |_, cx| cx.new(|_| Bulle("Accueil complet : détails des livres et téléchargements".into(), p)).into())
                 .on_click(cx.listener(|this, _, window, cx| this.aller_accueil(window, cx))))
-            .when(!posee, |d| d.child(bouton_icone("maison-reglages", "i/reglages.svg", false, "Paramètres (Ctrl+,)", p)
-                .on_click(cx.listener(|this, _, window, cx| this.ouvrir_reglages(window, cx)))))
+            .when(!posee, |d| d.child(div().relative().child(bouton_icone("maison-reglages", "i/reglages.svg", false, "Paramètres (Ctrl+,)", p)
+                .on_click(cx.listener(|this, _, window, cx| this.ouvrir_reglages(window, cx))))
+                .when(self.maj_a_signaler(), |d| d.child(point().absolute().top(px(3.)).right(px(3.))))))
             .when(posee, |d| d.child(bouton_icone("maison-fermer", "i/croix.svg", false, "Revenir à la lecture (Échap)", p)
                 .on_click(cx.listener(|this, _, window, cx| this.fermer_maison(window, cx)))));
 
@@ -283,7 +284,7 @@ impl Lecteur {
             }
         }
         if trouves == 0 {
-            let (titre, aide) = if livres.is_empty() { ("Votre bibliothèque est vide", "Ajoutez des PDF ou un dossier, ou glissez-les dans cette fenêtre.") }
+            let (titre, aide) = if livres.is_empty() { ("Votre bibliothèque est vide", "Ajoutez des PDF, des EPUB, des CBZ ou un dossier, ou glissez-les dans cette fenêtre.") }
                 else { ("Aucun livre trouvé", "Essayez un autre mot du titre, de l'auteur ou du fichier.") };
             corps = corps.child(div().h(px((haut - 120.).max(80.))).flex().flex_col().items_center().justify_center().gap(px(6.))
                 .child(icone("i/fichier.svg", p.texte_pale, 36.))

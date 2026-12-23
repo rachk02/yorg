@@ -1,5 +1,5 @@
-//! Mises a jour vues par le lecteur : la page des parametres et le petit message de la barre
-//! laterale. Le travail est fait par `Yorg.exe --maj` ; ici on lit seulement ou il en est.
+//! Mises a jour vues par le lecteur : la page des parametres, et le point qui la signale.
+//! Le travail est fait par `Yorg.exe --maj` ; ici on lit seulement ou il en est.
 
 use super::*;
 use gpui::AnyElement;
@@ -104,21 +104,11 @@ impl Lecteur {
         for c in chemins.iter().skip(1) { self.onglets.ouvrir(c); }
         self.ouvrir_chemin(lu, window, cx);
     }
-    pub fn ouvrir_maj(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.rubrique = RUBRIQUE;
-        self.ouvrir_reglages(window, cx);
+    /// Page affichee : ses nouveautes sont vues.
+    pub fn nouveautes_vues(&mut self) {
         if self.maj.nouveau.take().is_some() { maj::nouveautes_vues(&dossier_donnees()); }
     }
-
-    /// Message discret en bas de la barre laterale.
-    pub fn pastille_maj(&self, p: Pal, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let s = &self.maj;
-        let texte = maj::message(&s.etat, self.reglages.maj, &s.choix, s.nouveau)?;
-        Some(div().flex_none().px(px(8.)).pb(px(8.)).pt(px(4.)).opacity(apparait("pastille-maj", 240)).child(
-            div().id("pastille-maj").h(px(32.)).px(px(8.)).flex().items_center().gap(px(8.)).rounded(px(8.)).cursor_pointer().bg(p.accent.opacity(0.1)).hover(move |s| s.bg(p.accent.opacity(0.17)))
-                .child(icone("i/maj.svg", p.accent, 18.)).child(div().flex_1().min_w_0().truncate().text_color(p.texte).child(texte))
-                .on_click(cx.listener(|this, _, window, cx| this.ouvrir_maj(window, cx)))).into_any_element())
-    }
+    pub fn maj_a_signaler(&self) -> bool { maj::a_signaler(&self.maj.etat, self.reglages.maj, &self.maj.choix, self.maj.nouveau) }
 
     pub fn page_maj(&self, p: Pal, cx: &mut Context<Self>) -> AnyElement {
         let (s, r) = (&self.maj, self.reglages);
@@ -159,9 +149,8 @@ impl Lecteur {
         let quand = match r.maj {
             maj::AUTOMATIQUE if ici => "Yorg télécharge la nouvelle version, puis l'installe quand vous le fermez.",
             maj::AUTOMATIQUE => "Cette copie portable ne se remplace pas seule : Yorg vous préviendra.",
-            maj::PREVENIR => "Un petit message apparaît en bas de la barre latérale.",
-            maj::JAMAIS => "Yorg ne se connecte pas. Vous pouvez vérifier vous-même.",
-            _ => "À vous de choisir : tant que rien n'est choisi, Yorg ne cherche pas.",
+            maj::PREVENIR => "Un point apparaît sur Paramètres. Rien ne se télécharge sans vous.",
+            _ => "Yorg ne se connecte pas. Vous pouvez vérifier vous-même.",
         };
         let canal = if r.canal == 1 { "Les nouveautés plus tôt, avec parfois des défauts." } else { "Seulement les versions finies et testées." };
         let reglages = Self::carte(p)

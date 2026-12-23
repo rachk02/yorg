@@ -112,7 +112,7 @@ impl Lecteur {
         let v = self.comparer.volet.as_ref()?;
         let w = v.vue.read(cx);
         let total = w.page_count();
-        let nom: SharedString = nom_court(&v.chemin).trim_end_matches(".pdf").to_string().into();
+        let nom: SharedString = v.chemin.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default().into();
         let corps = if w.is_locked() {
             div().size_full().flex().flex_col().items_center().justify_center().gap(px(8.)).child(icone("i/cadenas.svg", p.texte_doux, 32.))
                 .child(div().text_color(p.texte_doux).child("Ce PDF est protégé : la comparaison ne peut pas l'ouvrir.")).into_any_element()
@@ -172,7 +172,7 @@ impl Lecteur {
         let rx = cx.prompt_for_paths(PathPromptOptions { files: true, directories: false, multiple: false, prompt: Some("Comparer".into()) });
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(c))) = rx.await else { return };
-            let _ = this.update_in(cx, |this, window, cx| if let Some(c) = c.into_iter().find(|c| est_pdf(c)) { this.ouvrir_volet(c, window, cx) });
+            let _ = this.update_in(cx, |this, window, cx| if let Some(c) = c.into_iter().find(|c| est_document(c)) { this.ouvrir_volet(c, window, cx) });
         }).detach();
     }
 }

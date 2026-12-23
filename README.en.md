@@ -4,7 +4,7 @@
 
 [Français](README.md) | English
 
-**A lightweight PDF reader for Windows, written in Rust with GPUI.** A home screen with a grid of covers, a library in the sidebar, and a reader that opens instantly.
+**A lightweight PDF, EPUB and CBZ reader for Windows, written in Rust with GPUI.** A home screen with a grid of covers, a library in the sidebar, and a reader that opens instantly.
 
 ![GPL-3.0 license](https://img.shields.io/badge/license-GPL--3.0-blue) ![Windows](https://img.shields.io/badge/platform-Windows-0078D6) ![Rust and GPUI](https://img.shields.io/badge/Rust-GPUI-orange) ![Version 0.1.0-rc.1](https://img.shields.io/badge/version-0.1.0--rc.1-lightgrey)
 
@@ -28,7 +28,7 @@ The sidebar holds the folders you follow, which can be expanded, and the files y
 
 ### Tabs
 
-Each PDF opens in its own tab, and a document that is already open comes back to the front. Drag tabs to reorder them; close them with their cross, a middle click or Ctrl+W. The home button places the library over the page you are reading without closing any tab, and the window's cross closes Yorg. Only the last two tabs you left stay ready in memory, without their images. The others reopen at the page where you left them.
+Each document opens in its own tab, and a document that is already open comes back to the front. Drag tabs to reorder them; close them with their cross, a middle click or Ctrl+W. The home button places the library over the page you are reading without closing any tab, and the window's cross closes Yorg. Only the last two tabs you left stay ready in memory, without their images. The others reopen at the page where you left them.
 
 ### Read
 
@@ -36,7 +36,7 @@ Smooth scrolling, animated jumps, search in the document, zoom, reading mode and
 
 [![Reading a document in Yorg, with a ribbon, a highlighted passage and a comment](docs/captures/lecture.png)](docs/captures/lecture.png)
 
-A protected PDF asks for its password, which Yorg does not keep. Printing (Ctrl+P) shows the sheet as it will come out: chosen pages, color or black and white, two-sided, paper, orientation, and 1, 2 or 4 pages per sheet. You can keep reading meanwhile.
+EPUB books and CBZ comics open like a PDF: Yorg lays them out in memory when they open, without touching the file. Search, outline, notes, comparison and printing therefore work the same way. Current limits: text size only changes with the zoom, the book's own fonts are not used, and Arabic, Hebrew and Indic scripts are refused, as are locked books (DRM) and CBR files. A protected PDF asks for its password, which Yorg does not keep. Printing (Ctrl+P) shows the sheet as it will come out: chosen pages, color or black and white, two-sided, paper, orientation, and 1, 2 or 4 pages per sheet. You can keep reading meanwhile.
 
 ### Annotate
 
@@ -56,7 +56,7 @@ Two documents, or two places in the same one, are shown side by side. Their scro
 
 ### Fill in and arrange
 
-Fill in a PDF form directly on the page: text, check boxes, choices and lists. "Ranger les pages" (Ctrl+Shift+P) shows every page: drag them, rotate them, remove or extract some, and add another PDF. In both cases the original stays intact and the result goes into a copy.
+Fill in a PDF form directly on the page: text, check boxes, choices and lists. "Ranger les pages" (Ctrl+Shift+P) shows every page: drag them, rotate them, remove or extract some, and add another document. In both cases the original stays intact and the result goes into a copy.
 
 [![Arranging pages: every page of the document as a thumbnail](docs/captures/ranger.png)](docs/captures/ranger.png)
 
@@ -80,7 +80,7 @@ F1 shows the list in the application.
 
 | Keys | Action |
 | --- | --- |
-| Ctrl+O | Open PDFs (they join the library) |
+| Ctrl+O | Open documents (they join the library) |
 | Ctrl+Shift+O | Add a folder to the library |
 | Ctrl+W | Close the tab (the last one leads back to the library) |
 | Alt+Home | Library over the page you are reading |
@@ -151,13 +151,13 @@ Measured in Task Manager on the author's PC. These figures are not a general ben
 
 ## Where your files are
 
-- Your PDFs stay where they are: Yorg does not copy or move them.
+- Your documents stay where they are: Yorg does not copy or move them.
 - The library, reading positions, ribbons and settings are in `%APPDATA%\LecteurPDF`, with one folder per subject: `surlignages` (highlights and comments), `dessins` (drawings), `signatures`, `reponses` (form answers), `couvertures` (covers) and `fiches` (book details).
 - Removing a document from the library never deletes the file.
 
 ## Privacy
 
-Yorg has no account and no server: your documents and notes are never sent. Two things only connect to the Internet. Updates, if you turn them on, ask GitHub at most once a day whether a new version exists. And **Rechercher sur le web** (search the web) and **Traduire** (translate) in the selection bar open Google in your browser, only when you click them.
+Yorg has no account and no server: your documents and notes are never sent. Two things only connect to the Internet. Updates ask GitHub at most once a day whether a new version exists; a setting turns them off. And **Rechercher sur le web** (search the web) and **Traduire** (translate) in the selection bar open Google in your browser, only when you click them.
 
 ## Installation
 
@@ -183,7 +183,7 @@ A GitHub workflow (`.github/workflows/compilation.yml`) builds Yorg on Windows a
 
 ## Updates
 
-In the settings, choose whether Yorg installs new versions, only tells you about them, or does nothing, and whether you want stable or beta versions. An update is downloaded while you read, checked with a signature, and installed when you close Yorg. Details: [docs/mises-a-jour.md](docs/mises-a-jour.md) (in French).
+Yorg installs new stable versions by itself. In the settings, you can choose to be told only, to turn updates off, or to follow beta versions. An update is downloaded while you read, checked with a signature, and installed when you close Yorg. Details: [docs/mises-a-jour.md](docs/mises-a-jour.md) (in French).
 
 ## What is in the repository
 

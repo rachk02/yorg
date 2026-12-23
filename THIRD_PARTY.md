@@ -12,8 +12,8 @@ Yorg s'appuie sur ces projets. Leurs licences sont relevées dans leurs fichiers
 | [Quiet](https://github.com/s1dashu/quiet-md) | Icônes `dossier`, `chevron-d` et `web`, dessinées par le projet Quiet et couvertes par sa licence | MIT (voir `assets/icones/LICENCE-quiet.txt`) |
 | [Lucide](https://lucide.dev) | Icônes `clavier` et `sommaire`, flèches de rotation | ISC (voir `assets/icones/LICENCE-lucide.txt`) |
 | windows-sys 0.59 | API Windows de l'accueil, et impression | MIT OU Apache-2.0 |
-| resvg 0.45 | Conversion des icônes de l'accueil à la compilation | Apache-2.0 OU MIT |
-| image 0.25 | Images de grain, couvertures et signature (PNG, JPEG) | MIT OU Apache-2.0 |
+| resvg 0.45 et 0.49 | Conversion des icônes de l'accueil à la compilation ; dessins vectoriels des livres EPUB | Apache-2.0 OU MIT |
+| image 0.25 | Images de grain, couvertures, signature et images des livres (PNG, JPEG, GIF, WebP) | MIT OU Apache-2.0 |
 | raw-window-handle 0.6 | Accès à la fenêtre Windows depuis GPUI | MIT OU Apache-2.0 OU Zlib |
 | embed-resource 3 | Icône intégrée aux exécutables | MIT |
 

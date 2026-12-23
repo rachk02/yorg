@@ -2,7 +2,7 @@
 // embarques dans l'executable : aucune bibliotheque SVG au moment de l'execution.
 use std::{env, fs, path::Path};
 
-const NOMS: &[&str] = &["barre", "dossier", "fichier", "croix", "clavier", "fen-min", "fen-max", "fen-rest", "fen-fermer", "ajouter", "reglages", "fichier-plus", "dossier-plus", "chevron-d", "chevron-b", "nuage", "maj"];
+const NOMS: &[&str] = &["barre", "dossier", "fichier", "croix", "clavier", "fen-min", "fen-max", "fen-rest", "fen-fermer", "ajouter", "reglages", "fichier-plus", "dossier-plus", "chevron-d", "chevron-b", "nuage"];
 const TAILLES: &[u32] = &[16, 18, 20, 22, 23, 24, 27, 28, 30, 31, 32, 36, 40, 48, 50, 54, 60, 70, 80];
 
 fn main() {

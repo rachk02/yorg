@@ -293,7 +293,7 @@ fn nom_doc(p: &Path) -> String { nom_lisible(p) }
 enum Zone {
     /// Retour aux documents ouverts dans le lecteur.
     Reprendre,
-    Rien, Reglages, Maj, Bascule, AjouterFichiers, AjouterDossier,
+    Rien, Reglages, Bascule, AjouterFichiers, AjouterDossier,
     Ligne(usize), Retirer(usize), Tuile(usize), DetailOuvrir, DetailFermer, DetailExplorer, DetailPanneau,
     OuvrirCentre, Nuage, Min, Max, Fermer, AideFond, AidePanneau,
 }
@@ -342,8 +342,8 @@ struct App {
     /// Documents restes ouverts dans le lecteur pendant qu'on est a l'accueil.
     ouverts: i32,
     reglages: Reglages,
-    /// Message des mises a jour, en bas de la barre laterale.
-    maj: Option<String>,
+    /// Un point sur « Parametres » : une mise a jour ou des nouveautes a voir.
+    maj: bool,
     grain: Option<((u8, usize, bool), HDC)>,
 }
 static mut APP: *mut App = nul();
@@ -626,7 +626,7 @@ impl App {
                 self.zones.push((r, *z));
             }
             let haut_liste = haut + marge + s(2);
-            let bas_liste = cl.bottom - s(if self.maj.is_some() { 88 } else { 50 });
+            let bas_liste = cl.bottom - s(50);
             self.zone_barre = rc(0, haut_liste, larg, bas_liste);
             self.lignes = self.biblio.lignes();
             let mut pos = Vec::with_capacity(self.lignes.len());
@@ -652,7 +652,7 @@ impl App {
             let visible = |r: &RECT| r.bottom > haut_liste && r.top < bas_liste;
             let couper = |r: RECT| rc(r.left, r.top.max(haut_liste), r.right, r.bottom.min(bas_liste));
             if self.biblio.est_vide() {
-                texte_multi(dc, "Ajoutez des PDF ou un dossier : ils resteront listés ici.", rc(s(16), base + s(4), larg - s(12), base + s(44)), f_petit, p.pale);
+                texte_multi(dc, "Ajoutez des documents ou un dossier : ils resteront listés ici.", rc(s(16), base + s(4), larg - s(12), base + s(44)), f_petit, p.pale);
             }
             for i in 0..self.lignes.len() {
                 let r = rc(s(8), base + pos[i], larg - s(8), base + pos[i] + s(30));
@@ -696,16 +696,10 @@ impl App {
             texte(dc, "Paramètres", rc(r.left + s(32), r.top, r.right - s(50), r.bottom), f_norm, if sv { p.texte } else { p.doux }, DT_LEFT | DT_VCENTER);
             texte(dc, "Ctrl+,", rc(r.right - s(56), r.top, r.right - s(8), r.bottom), f_mini, p.pale, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
             self.zones.push((r, Zone::Reglages));
-            if let Some(m) = &self.maj {
-                let r = rc(s(8), cl.bottom - s(78), larg - s(8), cl.bottom - s(46));
-                let accent = if self.sombre { 0xd6a9c8 } else { 0x4a2f44u32 };
-                let a = if survol == Zone::Maj { 0x2b000000 } else { 0x1a000000 };
-                arrondi(g, r, s(8) as f32, a | accent);
-                icone(dc, "maj", r.left + s(7), r.top + s(7), s(18), accent);
-                texte(dc, m, rc(r.left + s(32), r.top, r.right - s(8), r.bottom), f_norm, p.texte, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
-                self.zones.push((r, Zone::Maj));
+            if self.maj {
+                let (x, y) = (r.left + s(20), r.top + s(5));
+                arrondi(g, rc(x, y, x + s(8), y + s(8)), s(4) as f32, 0xff000000 | if self.sombre { 0xe08a4f } else { 0xd9622b });
             }
-
         }
         // ----- Carte de contenu : ombre douce, bord fin, coins arrondis -----
         // La carte glisse par-dessus la barre laterale quand on la masque.
@@ -763,7 +757,7 @@ impl App {
             let cy = (y0 + haut + carte.bottom) / 2 - s(40);
             icone(dc, "fichier", cx - s(20), cy - s(70), s(40), p.pale);
             texte(dc, "Votre bibliothèque est vide", rc(x0, cy - s(20), carte.right, cy + s(10)), f_titre, p.texte, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-            texte(dc, "Ajoutez des PDF ou un dossier, ou glissez-les dans cette fenêtre.", rc(x0, cy + s(12), carte.right, cy + s(34)), f_norm, p.doux, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+            texte(dc, "Ajoutez des PDF, des EPUB, des CBZ ou un dossier, ou glissez-les dans cette fenêtre.", rc(x0, cy + s(12), carte.right, cy + s(34)), f_norm, p.doux, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
             let bw = s(190);
             let b = rc(cx - bw / 2, cy + s(50), cx + bw / 2, cy + s(84));
             arrondi(g, b, s(17) as f32, if survol == Zone::OuvrirCentre { 0xe0000000 | p.texte } else { argb(p.texte) });
@@ -1054,12 +1048,12 @@ fn liberer_memoire() { unsafe { K32EmptyWorkingSet(GetCurrentProcess()); } }
 // ---------- Actions ----------
 fn redessiner() { unsafe { InvalidateRect(app().hwnd, nul(), 0); } }
 
-/// Ctrl+O : un ou plusieurs PDF. Un seul s'ouvre aussitot ; plusieurs rejoignent la
+/// Ctrl+O : un ou plusieurs documents. Un seul s'ouvre aussitot ; plusieurs rejoignent la
 /// bibliotheque (le premier est choisi dans la grille).
 fn demander_fichier() {
     let mut buf = vec![0u16; 32768];
-    let filtre: Vec<u16> = "Documents PDF\0*.pdf\0Tous les fichiers\0*.*\0\0".encode_utf16().collect();
-    let titre = w("Ajouter des PDF");
+    let filtre: Vec<u16> = "PDF, EPUB et CBZ\0*.pdf;*.epub;*.cbz\0Tous les fichiers\0*.*\0\0".encode_utf16().collect();
+    let titre = w("Ajouter des documents");
     let mut ofn: OPENFILENAMEW = unsafe { std::mem::zeroed() };
     ofn.lStructSize = std::mem::size_of::<OPENFILENAMEW>() as u32;
     ofn.hwndOwner = app().hwnd;
@@ -1092,7 +1086,7 @@ fn ajouter_chemins(chemins: &[PathBuf]) {
     for c in chemins {
         if c.is_dir() {
             a.biblio.ajouter_dossier(c);
-        } else if est_pdf_chemin(c) {
+        } else if est_document(c) {
             a.biblio.ajouter_fichier(c);
             if premier.is_none() { premier = Some(c.clone()); }
         }
@@ -1107,7 +1101,7 @@ fn ajouter_chemins(chemins: &[PathBuf]) {
 fn demander_dossier() {
     unsafe {
         CoInitializeEx(nul(), 2);
-        let titre = w("Choisissez un dossier : ses PDF rejoindront la bibliothèque de Yorg.");
+        let titre = w("Choisissez un dossier : ses documents rejoindront la bibliothèque de Yorg.");
         let mut bi: BROWSEINFOW = std::mem::zeroed();
         bi.hwndOwner = app().hwnd;
         bi.lpszTitle = titre.as_ptr();
@@ -1382,16 +1376,11 @@ fn lancer(chemin: PathBuf) {
 /// Les reglages s'ouvrent dans le visualiseur (meme interface) ; la coquille reprend
 /// la main quand on les ferme.
 fn lancer_reglages() { lancer_avec(None); }
-/// La page « Mises a jour » des parametres, dans le lecteur.
-fn lancer_maj() {
-    let (b, maxi) = place_fenetre();
-    if !app().visualiseur && envoyer_mode("reglages\nmaj".to_string(), b, maxi) { app().visualiseur = true; }
-}
-/// Relit ou en est la mise a jour ; vrai si le message change.
+/// Relit ou en est la mise a jour ; vrai si le point change.
 fn relire_maj() -> bool {
-    use yorg_commun::maj::{message, nouveau, Choix, Etat};
+    use yorg_commun::maj::{a_signaler, nouveau, Choix, Etat};
     let (a, d) = (app(), dossier_donnees());
-    let m = message(&Etat::lire(&d), a.reglages.maj, &Choix::lire(&d), nouveau(&d));
+    let m = a_signaler(&Etat::lire(&d), a.reglages.maj, &Choix::lire(&d), nouveau(&d));
     let change = m != a.maj;
     a.maj = m;
     change
@@ -1519,7 +1508,6 @@ fn agir(z: Zone) {
         },
         Zone::Nuage => telecharger(None),
         Zone::Reglages => lancer_reglages(),
-        Zone::Maj => lancer_maj(),
         Zone::AideFond => { a.aide = false; redessiner(); }
         Zone::Min => unsafe { ShowWindow(a.hwnd, SW_MINIMIZE); },
         Zone::Max => unsafe { ShowWindow(a.hwnd, if IsZoomed(a.hwnd) != 0 { SW_RESTORE } else { SW_MAXIMIZE }); },
@@ -1683,7 +1671,7 @@ unsafe extern "system" fn proc_fenetre(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                 chemins.push(PathBuf::from(String::from_utf16_lossy(&buf[..l])));
             }
             DragFinish(hd);
-            if chemins.len() == 1 && est_pdf_chemin(&chemins[0]) { lancer(chemins[0].clone()); } else { ajouter_chemins(&chemins); }
+            if chemins.len() == 1 && est_document(&chemins[0]) { lancer(chemins[0].clone()); } else { ajouter_chemins(&chemins); }
             0
         }
         WM_PAINT => {
@@ -1867,7 +1855,7 @@ fn main() {
             lignes: Vec::new(), tuiles: Vec::new(), choisi: None, quitte: None, anim: Default::default(), elan_barre: 0, elan_grille: 0, positions: HashMap::new(), ouvertures: HashMap::new(),
             vignettes: HashMap::new(), livres: HashMap::new(), nuage: Nuage::Repos, service: "", a_ouvrir: None, defil_barre: 0, defil_grille: 0, zone_barre: rc(0, 0, 0, 0), essais_couv: 0, reste_couv: usize::MAX,
             survol: Zone::Rien, presse: Zone::Rien, zones: Vec::new(), visualiseur: false, ouverts: 0,
-            reglages: lire_reglages(), maj: None, grain: None,
+            reglages: lire_reglages(), maj: false, grain: None,
         });
         etat.recharger();
         APP = &mut *etat;

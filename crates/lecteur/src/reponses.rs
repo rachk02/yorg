@@ -43,7 +43,7 @@ impl Lecteur {
         let n = self.reponses.numero;
         cx.spawn(async move |this, cx| {
             let lu = cx.background_executor().spawn(async move {
-                let octets = fs::read(&c).ok()?;
+                let octets = documents::lire(&c).ok()?;
                 let champs = formulaire::champs(&octets);
                 Some((octets, champs, decoder(&fs::read_to_string(fichier_reponses(&c)).unwrap_or_default())))
             }).await;

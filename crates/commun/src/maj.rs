@@ -155,7 +155,6 @@ impl Etat {
 }
 
 /// Reglage « Quand une version sort » (`Reglages::maj`).
-pub const PAS_CHOISI: usize = 0;
 pub const AUTOMATIQUE: usize = 1;
 pub const PREVENIR: usize = 2;
 pub const JAMAIS: usize = 3;
@@ -193,18 +192,12 @@ pub fn nouveau(donnees: &Path) -> Option<Version> {
 }
 pub fn nouveautes_vues(donnees: &Path) { let _ = fs::remove_file(dossier(donnees).join("nouveau.txt")); }
 
-/// Petit message en bas de la barre laterale ; rien quand il n'y a rien a dire.
-pub fn message(e: &Etat, mode: usize, c: &Choix, nouveau: Option<Version>) -> Option<String> {
-    if let Some(v) = nouveau { return Some(format!("Nouveautés de la {v}")); }
-    if !actives() { return None; }
-    if mode == PAS_CHOISI { return Some("Activer les mises à jour".into()); }
-    let v = e.version?;
-    match e.phase {
-        Phase::Prete if e.tentatives >= TENTATIVES_MAX => Some("Mise à jour à refaire".into()),
-        Phase::Prete => Some("Mise à jour prête".into()),
-        Phase::Telechargement if e.en_cours() => Some(format!("Mise à jour : {} %", e.part)),
-        Phase::Disponible | Phase::Erreur if mode != JAMAIS && c.plus_tard != Some(v) => Some("Mise à jour disponible".into()),
-        _ => None,
+/// Un petit point sur « Parametres » : une version attend, ou ses nouveautes n'ont pas ete vues.
+pub fn a_signaler(e: &Etat, mode: usize, c: &Choix, nouveau: Option<Version>) -> bool {
+    nouveau.is_some() || actives() && e.version.is_some() && match e.phase {
+        Phase::Prete => true,
+        Phase::Disponible | Phase::Erreur => mode != JAMAIS && c.plus_tard != e.version,
+        _ => false,
     }
 }
 
@@ -253,15 +246,18 @@ mod essais {
     fn quand_chercher_et_quand_installer() {
         let mut e = Etat { verifie: 1000, essai: 1000, ..Default::default() };
         assert!(!est_l_heure(&e, AUTOMATIQUE, 1000 + JOUR - 1) && est_l_heure(&e, PREVENIR, 1000 + JOUR));
-        assert!(!est_l_heure(&e, JAMAIS, 9 * JOUR) && !est_l_heure(&e, PAS_CHOISI, 9 * JOUR) && est_l_heure(&e, AUTOMATIQUE, 10));
+        assert!(!est_l_heure(&e, JAMAIS, 9 * JOUR) && est_l_heure(&e, AUTOMATIQUE, 10));
         e.essai = 2000; // sans reseau : on reessaie plus tot
         assert!(est_l_heure(&e, AUTOMATIQUE, 2000 + 4 * 3600));
         let n = v("0.9.9-beta.1");
         let (mut e, c) = (Etat { phase: Phase::Prete, version: Some(n), ..Default::default() }, Choix::default());
         assert_eq!((a_installer(&e, AUTOMATIQUE, true, &c), a_installer(&e, AUTOMATIQUE, false, &c), a_installer(&e, PREVENIR, true, &c)), (Some(n), None, None));
         assert_eq!(a_installer(&e, PREVENIR, false, &Choix { installer: Some(n), ..Default::default() }), Some(n));
+        assert!(a_signaler(&e, AUTOMATIQUE, &c, None) && a_signaler(&Etat::default(), JAMAIS, &c, Some(n)) && !a_signaler(&Etat::default(), AUTOMATIQUE, &c, None));
         e.tentatives = TENTATIVES_MAX;
         assert_eq!(a_installer(&e, AUTOMATIQUE, true, &c), None);
+        e.phase = Phase::Disponible;
+        assert!(a_signaler(&e, PREVENIR, &c, None) && !a_signaler(&e, JAMAIS, &c, None) && !a_signaler(&e, PREVENIR, &Choix { plus_tard: Some(n), ..Default::default() }, None));
     }
     #[test]
     fn l_etat_se_relit() {
