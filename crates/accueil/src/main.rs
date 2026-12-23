@@ -319,6 +319,12 @@ struct App {
     tuiles: Vec<PathBuf>,
     /// Document choisi dans la grille : son panneau de details est ouvert.
     choisi: Option<PathBuf>,
+    /// Document dont le panneau se referme.
+    quitte: Option<PathBuf>,
+    /// Valeurs animees (panneau, couvertures, barre) et defilement restant a faire, en pixels.
+    anim: yorg_commun::transitions::Transitions,
+    elan_barre: i32,
+    elan_grille: i32,
     positions: HashMap<String, (usize, usize)>,
     ouvertures: HashMap<String, u64>,
     /// Couvertures chargees (image GDI+ a la taille d'affichage) ; None : pas encore faite.
@@ -545,7 +551,11 @@ impl App {
         let dpi = self.dpi;
         let s = move |v: i32| v * dpi / 96;
         let haut = s(40);
-        let larg = if self.barre { s(240) } else { 0 };
+        let maintenant = std::time::Instant::now();
+        self.anim.actives = self.reglages.animations;
+        self.anim.nouvelle_trame();
+        let t_barre = self.anim.vers("barre", self.barre as i32 as f32, self.barre as i32 as f32, 220, maintenant);
+        let larg = s(240);
         self.zones.clear();
         let mut g = nul();
         unsafe {
@@ -600,7 +610,7 @@ impl App {
         }
 
         // ----- Barre laterale : la bibliotheque, comme dans Quiet -----
-        if self.barre {
+        if t_barre > 0. {
             let n = self.biblio.nombre_fichiers();
             let etiquette = if n == 0 { "Bibliothèque".to_string() } else { format!("Bibliothèque · {n}") };
             let bande_bas = haut + marge - s(4);
@@ -629,6 +639,7 @@ impl App {
             }
             let total = y + s(8);
             let max = (total - (bas_liste - haut_liste)).max(0);
+            if self.defil_barre != self.defil_barre.clamp(0, max) { self.elan_barre = 0; }
             self.defil_barre = self.defil_barre.clamp(0, max);
             let base = haut_liste - self.defil_barre;
             unsafe {
@@ -685,7 +696,8 @@ impl App {
 
         }
         // ----- Carte de contenu : ombre douce, bord fin, coins arrondis -----
-        let carte = rc(if self.barre { larg } else { marge }, marge, cl.right - marge, cl.bottom - marge);
+        // La carte glisse par-dessus la barre laterale quand on la masque.
+        let carte = rc(marge + ((larg - marge) as f32 * t_barre) as i32, marge, cl.right - marge, cl.bottom - marge);
         let rayon = if marge == 0 { 0.0 } else { s(10) as f32 };
         if marge > 0 {
             arrondi(g, rc(carte.left - 1, carte.top, carte.right + 1, carte.bottom + s(2)), rayon + 1.0, 0x08000000);
@@ -752,9 +764,13 @@ impl App {
             let docs = self.documents();
             let choisi = self.choisi.clone().filter(|c| docs.contains(c));
             let pw = s(340).min((corps.right - corps.left) / 2);
-            let panneau = choisi.as_ref().map(|_| rc(corps.right - s(12) - pw, corps.top + s(12), corps.right - s(12), corps.bottom - s(12)));
+            // Le panneau glisse depuis le bord ; les couvertures lui font place.
+            let t_det = self.anim.vers("details", choisi.is_some() as i32 as f32, choisi.is_some() as i32 as f32, 240, maintenant);
+            if choisi.is_some() { self.quitte = choisi.clone(); } else if t_det == 0. { self.quitte = None; }
+            let glisse = ((pw + s(24)) as f32 * (1. - t_det)) as i32;
+            let panneau = (t_det > 0.).then(|| rc(corps.right - s(12) - pw + glisse, corps.top + s(12), corps.right - s(12) + glisse, corps.bottom - s(12)));
             let gauche = corps.left + s(28);
-            let droite_g = panneau.map(|p| p.left - s(12)).unwrap_or(corps.right - s(20));
+            let droite_g = if choisi.is_some() { corps.right - s(24) - pw } else { corps.right - s(20) };
             let (tw, th, cap, gap) = (s(132), s(176), s(46), s(22));
             let cols = ((droite_g - gauche + gap) / (tw + gap)).max(1);
             let mut groupes: [Vec<PathBuf>; 3] = Default::default();
@@ -773,6 +789,7 @@ impl App {
                 hauteur += s(36) + rangs * (th + cap + gap) + s(6);
             }
             let max = (hauteur - (corps.bottom - corps.top)).max(0);
+            if self.defil_grille != self.defil_grille.clamp(0, max) { self.elan_grille = 0; }
             self.defil_grille = self.defil_grille.clamp(0, max);
             let clip = rc(corps.left, corps.top, panneau.map(|p| p.left - s(4)).unwrap_or(corps.right), corps.bottom);
             unsafe {
@@ -781,6 +798,7 @@ impl App {
             }
             let noms = ["En cours", "À lire", "Terminés"];
             let teintes = [0xffe8734au32, 0xffa0a3a8, 0xff4caf50];
+            let haut_grille = corps.top - self.defil_grille;
             let mut y = corps.top + s(20) - self.defil_grille;
             if bandeau > 0 {
                 let b = rc(gauche, y, droite_g - s(8), y + s(42));
@@ -812,31 +830,40 @@ impl App {
             }
             for (gi, gr) in groupes.iter().enumerate() {
                 if gr.is_empty() { continue; }
+                let yg = (y - haut_grille) as f32;
+                let yt = haut_grille + self.anim.vers(&format!("g{gi}"), yg, yg, 260, maintenant).round() as i32;
                 // En-tete : point de couleur, nom du groupe et pastille avec le nombre.
-                arrondi(g, rc(gauche, y + s(11), gauche + s(7), y + s(18)), s(4) as f32, teintes[gi]);
+                arrondi(g, rc(gauche, yt + s(11), gauche + s(7), yt + s(18)), s(4) as f32, teintes[gi]);
                 let lt = largeur_texte(dc, noms[gi], f_gras);
-                texte(dc, noms[gi], rc(gauche + s(14), y, gauche + s(16) + lt, y + s(28)), f_gras, p.texte, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+                texte(dc, noms[gi], rc(gauche + s(14), yt, gauche + s(16) + lt, yt + s(28)), f_gras, p.texte, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
                 let nb = gr.len().to_string();
                 let ln = largeur_texte(dc, &nb, f_mini) + s(12);
-                let pb = rc(gauche + s(22) + lt, y + s(6), gauche + s(22) + lt + ln, y + s(22));
+                let pb = rc(gauche + s(22) + lt, yt + s(6), gauche + s(22) + lt + ln, yt + s(22));
                 arrondi(g, pb, s(5) as f32, p.actif);
                 texte(dc, &nb, pb, f_mini, p.doux, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
                 y += s(36);
                 for (k, f) in gr.iter().enumerate() {
                     let (c, l) = (k as i32 % cols, k as i32 / cols);
-                    let x = gauche + c * (tw + gap);
-                    let ty = y + l * (th + cap + gap);
+                    // Quand la grille change de forme, chaque couverture rejoint sa nouvelle place.
+                    let nom = f.to_string_lossy();
+                    let (vx, vy) = ((c * (tw + gap)) as f32, (y - haut_grille + l * (th + cap + gap)) as f32);
+                    let x = gauche + self.anim.vers(&format!("x{nom}"), vx, vx, 260, maintenant).round() as i32;
+                    let ty = haut_grille + self.anim.vers(&format!("y{nom}"), vy, vy, 260, maintenant).round() as i32;
                     let idx = self.tuiles.len();
                     self.tuiles.push(f.clone());
                     if ty + th + cap < clip.top || ty > clip.bottom { continue; }
-                    let couv = rc(x, ty, x + tw, ty + th);
                     let ici = choisi.as_ref() == Some(f);
                     let sv = survol == Zone::Tuile(idx);
+                    // Sous la souris, la couverture se souleve un peu.
+                    let leve = self.anim.vers(&format!("s{nom}"), (sv && !ici) as i32 as f32, 0., 140, maintenant);
+                    let bas = ty;
+                    let ty = ty - (s(4) as f32 * leve).round() as i32;
+                    let couv = rc(x, ty, x + tw, ty + th);
                     if ici {
                         arrondi(g, rc(x - s(4), ty - s(4), x + tw + s(4), ty + th + s(4)), s(12) as f32, accent);
                         arrondi(g, rc(x - s(2), ty - s(2), x + tw + s(2), ty + th + s(2)), s(10) as f32, argb(p.contenu));
                     } else {
-                        arrondi(g, rc(x - 1, ty, x + tw + 1, ty + th + s(3)), s(9) as f32, if sv { 0x30000000 } else { 0x16000000 });
+                        arrondi(g, rc(x - 1, ty, x + tw + 1, bas + th + s(3)), s(9) as f32, ((0x16 as f32 + 0x20 as f32 * leve) as u32) << 24);
                     }
                     self.dessiner_couverture(g, dc, f, couv, s(8) as f32, &p, clip, f_mini);
                     arrondi_contour(g, couv, s(8) as f32, p.bordure);
@@ -849,10 +876,10 @@ impl App {
                     }
                     let titre = self.titre(f);
                     let (fiche, nuage) = self.livre(f).clone();
-                    texte(dc, &titre, rc(x, ty + th + s(7), x + tw, ty + th + s(25)), if sv || ici { f_gras } else { f_norm }, p.texte, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS | DT_SINGLELINE);
+                    texte(dc, &titre, rc(x, bas + th + s(7), x + tw, bas + th + s(25)), if sv || ici { f_gras } else { f_norm }, p.texte, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS | DT_SINGLELINE);
                     let meta = match gi { 0 if tot > 0 => format!("{} % lu", (pg + 1) * 100 / tot), 0 => format!("Page {}", pg + 1), 2 => "Terminé".to_string(), _ if nuage => "En ligne".to_string(), _ => fiche.get("Auteur").unwrap_or("Pas encore ouvert").to_string() };
-                    texte(dc, &meta, rc(x, ty + th + s(25), x + tw, ty + th + s(42)), f_petit, p.pale, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS | DT_SINGLELINE);
-                    let zone = rc(x, ty.max(clip.top), x + tw, (ty + th + cap).min(clip.bottom));
+                    texte(dc, &meta, rc(x, bas + th + s(25), x + tw, bas + th + s(42)), f_petit, p.pale, DT_LEFT | DT_VCENTER | DT_END_ELLIPSIS | DT_SINGLELINE);
+                    let zone = rc(x, bas.max(clip.top), x + tw, (bas + th + cap).min(clip.bottom));
                     self.zones.push((zone, Zone::Tuile(idx)));
                 }
                 let rangs = (gr.len() as i32 + cols - 1) / cols;
@@ -862,7 +889,7 @@ impl App {
                 SelectClipRgn(dc, nul());
                 GdipResetClip(g);
             }
-            if let (Some(pn), Some(f)) = (panneau, choisi) {
+            if let (Some(pn), Some(f)) = (panneau, self.quitte.clone()) {
                 self.dessiner_details(g, dc, pn, &f, &p, [f_norm, f_gras, f_petit, f_mini, f_grand, f_stat]);
             }
         }
@@ -1400,6 +1427,9 @@ fn lancer_avec(chemin: Option<PathBuf>) {
 fn retour_accueil() {
     let a = app();
     a.survol = Zone::Rien;
+    // De retour, tout est deja en place : rien ne glisse depuis l'ancienne disposition.
+    a.anim = Default::default();
+    (a.elan_barre, a.elan_grille) = (0, 0);
     a.recharger();
     // Les reglages ont pu changer dans le visualiseur.
     a.reglages = lire_reglages();
@@ -1478,6 +1508,14 @@ fn suivre_sortie(hwnd: HWND, nc: bool) {
         dwHoverTime: 0,
     };
     unsafe { TrackMouseEvent(&mut t); }
+}
+
+/// Une part du defilement restant, plus petite a chaque image : la molette glisse puis se pose.
+fn avancer_defil(a: &mut App) {
+    let pas = |elan: &mut i32, doux: bool| { let p = if doux { *elan * 26 / 100 } else { *elan }; let p = if p == 0 { *elan } else { p }; *elan -= p; p };
+    let doux = a.reglages.animations;
+    a.defil_barre = (a.defil_barre + pas(&mut a.elan_barre, doux)).max(0);
+    a.defil_grille = (a.defil_grille + pas(&mut a.elan_grille, doux)).max(0);
 }
 
 fn changer_survol(z: Zone) {
@@ -1580,9 +1618,10 @@ unsafe extern "system" fn proc_fenetre(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
             ScreenToClient(hwnd, &mut pt);
             let crans = ((wp >> 16) & 0xffff) as u16 as i16 as i32;
             let d = -crans * a.s(64) / 120;
-            if a.barre && dans(&a.zone_barre, pt.x, pt.y) { a.defil_barre += d; } else { a.defil_grille += d; }
-            a.defil_barre = a.defil_barre.max(0);
-            a.defil_grille = a.defil_grille.max(0);
+            let elan = if a.barre && dans(&a.zone_barre, pt.x, pt.y) { &mut a.elan_barre } else { &mut a.elan_grille };
+            // Changer de sens arrete d'abord l'elan.
+            *elan = if (*elan > 0) != (d > 0) { d } else { *elan + d };
+            avancer_defil(a);
             redessiner();
             0
         }
@@ -1633,6 +1672,8 @@ unsafe extern "system" fn proc_fenetre(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
             DeleteObject(bmp);
             DeleteDC(mdc);
             EndPaint(hwnd, &ps);
+            // Tant que quelque chose bouge, l'image suivante est demandee.
+            if a.elan_barre != 0 || a.elan_grille != 0 || a.anim.en_cours(std::time::Instant::now()) { SetTimer(hwnd, 4, 10, None); }
             0
         }
         WM_ERASEBKGND => 1,
@@ -1670,6 +1711,7 @@ unsafe extern "system" fn proc_fenetre(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                     if !manque || a.essais_couv > 30 || a.visualiseur { KillTimer(hwnd, 2); SetTimer(hwnd, 1, 1500, None); }
                 }
                 3 => { KillTimer(hwnd, 3); demander_couvertures(); }
+                4 => { KillTimer(hwnd, 4); avancer_defil(a); redessiner(); }
                 _ => { KillTimer(hwnd, wp); liberer_memoire(); }
             }
             0
@@ -1774,7 +1816,7 @@ fn main() {
 
         let mut etat = Box::new(App {
             hwnd: nul(), dpi, sombre: false, barre: true, aide: false, biblio: Bibliotheque::default(),
-            lignes: Vec::new(), tuiles: Vec::new(), choisi: None, positions: HashMap::new(), ouvertures: HashMap::new(),
+            lignes: Vec::new(), tuiles: Vec::new(), choisi: None, quitte: None, anim: Default::default(), elan_barre: 0, elan_grille: 0, positions: HashMap::new(), ouvertures: HashMap::new(),
             vignettes: HashMap::new(), livres: HashMap::new(), nuage: Nuage::Repos, service: "", a_ouvrir: None, defil_barre: 0, defil_grille: 0, zone_barre: rc(0, 0, 0, 0), essais_couv: 0, reste_couv: usize::MAX,
             survol: Zone::Rien, presse: Zone::Rien, zones: Vec::new(), visualiseur: false, ouverts: 0,
             reglages: lire_reglages(), grain: None,

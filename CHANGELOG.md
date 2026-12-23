@@ -36,6 +36,9 @@
 - PDF protégés par mot de passe : Yorg le demande à l'ouverture et ne le garde pas. La couverture et la fiche de ces documents ne sont pas enregistrées.
 - Ranger les pages (Ctrl+Maj+P) : les glisser, les tourner, en retirer, en extraire, y ajouter un autre PDF. Le résultat va dans un nouveau fichier ; le plan, les notes et les rubans suivent leurs pages, et une page retirée quitte vraiment le fichier.
 - Formulaires : les champs se remplissent dans la page (texte, cases, choix, listes), Tab passe au suivant. Les réponses sont gardées par Yorg et s'écrivent dans une copie (Ctrl+S), lisible partout.
+- Dessiner sur les pages (Ctrl+Maj+D) : stylo, flèche, cadre, texte et signature, tracée à la souris ou prise en photo. Les dessins sont gardés à côté du PDF, suivent leurs pages, et s'écrivent dans la copie ; ils s'impriment aussi.
+- Comparer deux documents côte à côte (Ctrl+Maj+K), avec un défilement lié ou libre et une séparation qui se déplace.
+- L'accueil complet s'anime : panneau de détails, couvertures qui se rangent, barre latérale et défilement doux.
 - Transitions douces : panneaux, onglets, menus, dossiers, survols, mode lecture, zoom et passage d'un document à l'autre. Réglage « Animations » dans Apparence.
 - Le zoom garde sous les yeux l'endroit qu'on lisait, au lieu de revenir en haut de la page. Ctrl et la molette zooment autour du pointeur.
 - Les flèches et la barre d'espace défilent en douceur, comme la molette.

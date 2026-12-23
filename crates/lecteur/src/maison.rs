@@ -110,6 +110,7 @@ impl Lecteur {
         if self.maison.ouverte { return self.fermer_maison(window, cx); }
         if self.vue.is_none() || self.rangement_retient(cx) { return; }
         self.fermer_saisie(false, window, cx);
+        self.oublier_mode_dessin(cx);
         self.panneau_reglages = false;
         self.menu = false;
         self.vs.volet = false;

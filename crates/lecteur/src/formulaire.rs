@@ -161,15 +161,15 @@ fn largeur(c: char, t: f32) -> f32 {
     };
     l as f32 * t / 1000.
 }
-fn mesure(s: &str, t: f32) -> f32 { s.chars().map(|c| largeur(c, t)).sum() }
-fn litteral(s: &str) -> Vec<u8> {
+pub fn mesure(s: &str, t: f32) -> f32 { s.chars().map(|c| largeur(c, t)).sum() }
+pub fn litteral(s: &str) -> Vec<u8> {
     let mut v = vec![b'('];
     for c in s.chars() { let b = octet(c); if matches!(b, b'(' | b')' | b'\\') { v.push(b'\\'); } v.push(b); }
     v.push(b')');
     v
 }
 /// Coupe un texte aux mots pour qu'il tienne dans la largeur ; un mot trop long est coupe.
-fn couper(s: &str, t: f32, max: f32) -> Vec<String> {
+pub fn couper(s: &str, t: f32, max: f32) -> Vec<String> {
     let mut lignes = Vec::new();
     for par in s.split('\n') {
         let mut l = String::new();

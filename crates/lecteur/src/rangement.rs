@@ -75,7 +75,7 @@ fn deplacees<T: Copy>(v: &[T], ids: &[u64], cible: u64, apres: bool, id: impl Fn
     reste
 }
 /// Un point de la page (fractions, depuis le haut a gauche) apres des quarts de tour a droite.
-fn tourner_point(x: f32, y: f32, tours: u8) -> (f32, f32) {
+pub fn tourner_point(x: f32, y: f32, tours: u8) -> (f32, f32) {
     match tours % 4 { 1 => (1. - y, x), 2 => (1. - x, 1. - y), 3 => (y, 1. - x), _ => (x, y) }
 }
 
@@ -105,6 +105,7 @@ impl Lecteur {
         let Some(doc) = v.read(cx).document() else { return };
         let page = v.read(cx).page_courante();
         self.fermer_saisie(false, window, cx);
+        self.oublier_mode_dessin(cx);
         self.oublier_rangement(window, cx);
         self.maison.ouverte = false;
         self.panneau_reglages = false;
@@ -216,7 +217,7 @@ impl Lecteur {
     }
 
     /// Enregistre toutes les pages, ou seulement celles choisies, dans un nouveau PDF. Les notes et
-    /// les rubans de Yorg suivent leurs pages.
+    /// les rubans et les dessins de Yorg suivent leurs pages.
     pub fn sauver_pages(&mut self, choisies: bool, window: &mut Window, cx: &mut Context<Self>) {
         let r = &self.rangement;
         let liste: Vec<Feuille> = r.feuilles.iter().filter(|f| !choisies || r.choix.contains(&f.id)).copied().collect();
@@ -234,6 +235,8 @@ impl Lecteur {
             if s.y >= 0. { (s.x, s.y) = tourner_point(s.x, s.y, f.tours); }
             s
         })).collect();
+        let dims = sources[0].1.clone();
+        let dessins: Vec<_> = liste.iter().enumerate().filter(|(_, f)| f.source == 0).flat_map(|(i, f)| self.dessins.liste.iter().filter(|t| t.page == f.page).map(|t| dessin::suivre_page(t, i, f.tours, dims[f.page])).collect::<Vec<_>>()).collect();
         let rubans: Vec<String> = liste.iter().enumerate().filter(|(_, f)| f.source == 0 && self.signets.contains(&f.page)).map(|(i, _)| i.to_string()).collect();
         let choix = cx.prompt_for_new_path(source.parent().unwrap_or(Path::new("")), Some(&format!("{nom} ({suite}).pdf")));
         cx.spawn_in(window, async move |this, cx| {
@@ -251,6 +254,7 @@ impl Lecteur {
                 let _ = fs::remove_file(chemin_fiche(&dossier_donnees(), &cible));
                 ecrire_entree("positions.txt", &cible, None);
                 ecrire_surlignages(&cible, &notes);
+                let _ = dessin::ecrire_dessins(&cible, &dessins);
                 ecrire_entree("signets.txt", &cible, (!rubans.is_empty()).then(|| rubans.join(",")));
                 this.avertir(format!("Nouveau PDF enregistré : {n} page{}.", if n > 1 { "s" } else { "" }), Some(cible.clone()), cx);
                 if !choisies {

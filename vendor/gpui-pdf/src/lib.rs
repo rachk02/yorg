@@ -795,6 +795,47 @@ pub struct Zone {
     pub texte: bool,
 }
 
+/// Ajout lecteur-pdf : un dessin pose par l'application sur une page (fractions de la page).
+#[derive(Clone)]
+pub struct Trace {
+    pub id: u64,
+    pub page: usize,
+    /// 0 stylo, 1 fleche, 2 cadre, 3 texte, 4 image.
+    pub genre: u8,
+    pub couleur: Hsla,
+    /// Epaisseur du trait ou corps du texte, en points.
+    pub taille: f32,
+    pub points: Vec<[f32; 2]>,
+    /// Gauche, haut, droite, bas.
+    pub cadre: [f32; 4],
+    pub lignes: Vec<SharedString>,
+    pub image: Option<Arc<RenderImage>>,
+    pub choisi: bool,
+    pub poignees: Vec<[f32; 2]>,
+}
+/// Les deux barbes d'une fleche qui va de `a` a `b`, pour un trait d'epaisseur `t`.
+pub fn barbes(a: (f32, f32), b: (f32, f32), t: f32) -> [(f32, f32); 2] {
+    let (dx, dy) = (b.0 - a.0, b.1 - a.1);
+    let n = dx.hypot(dy).max(0.01);
+    let l = (6.0 + 3.0 * t).min(n * 0.6);
+    let (ux, uy) = (dx / n, dy / n);
+    [0.5_f32, -0.5].map(|k| { let (s, c) = k.sin_cos(); (b.0 - l * (ux * c - uy * s), b.1 - l * (uy * c + ux * s)) })
+}
+/// Trace a main levee : une courbe qui passe au milieu de deux points voisins, aux bouts ronds.
+pub fn tracer(window: &mut Window, pts: &[gpui::Point<gpui::Pixels>], largeur: f32, couleur: Hsla) {
+    let (Some(a), Some(z)) = (pts.first(), pts.last()) else { return };
+    let r = px(largeur / 2.0);
+    for p in [a, z] {
+        window.paint_quad(gpui::fill(gpui::Bounds::new(point(p.x - r, p.y - r), gpui::size(r * 2.0, r * 2.0)), couleur).corner_radii(r));
+    }
+    if pts.len() < 2 { return; }
+    let mut c = gpui::PathBuilder::stroke(px(largeur));
+    c.move_to(*a);
+    for w in pts.windows(2).skip(1) { c.curve_to(point((w[0].x + w[1].x) / 2.0, (w[0].y + w[1].y) / 2.0), w[0]); }
+    c.line_to(*z);
+    if let Ok(c) = c.build() { window.paint_path(c, couleur); }
+}
+
 /// Chaine de texte PDF : UTF-16 (avec BOM) ou PDFDocEncoding (proche du Latin-1).
 fn texte_pdf(b: &[u8]) -> Option<String> {
     let s = if b.len() >= 2 && b[0] == 0xfe && b[1] == 0xff {
@@ -926,6 +967,8 @@ pub enum PdfEvent {
     Ruban(usize),
     /// Ajout lecteur-pdf : clic sur une zone de `set_zones`.
     ZoneCliquee(usize),
+    /// Ajout lecteur-pdf : souris sur une page pendant le dessin (page, x, y ; 0 appui, 1 deplacement, 2 relache).
+    Pointeur(usize, f32, f32, u8),
     LockChanged,
     /// The file couldn't be read or parsed (see [`PdfView::load_error`]) —
     /// terminal for this view; the viewer shows the message in place of the
@@ -1065,6 +1108,11 @@ pub struct PdfView {
     /// Ajout lecteur-pdf : champs a remplir, et celui qu'on remplit avec sa vue.
     zones: Vec<Zone>,
     editeur: Option<(usize, gpui::AnyView)>,
+    /// Dessins, texte en cours d'ecriture, et mode dessin (vrai : curseur en croix).
+    traces: Vec<Trace>,
+    editeur_trace: Option<(u64, gpui::AnyView)>,
+    dessin: Option<bool>,
+    dernier_pointeur: (usize, f32, f32),
     /// Form-field widgets (`forms` feature), enumerated on load from the
     /// original bytes. Overlaid like `links`; a click emits
     /// [`PdfEvent::FieldClicked`].
@@ -1248,6 +1296,10 @@ impl PdfView {
             links: Vec::new(),
             zones: Vec::new(),
             editeur: None,
+            traces: Vec::new(),
+            editeur_trace: None,
+            dessin: None,
+            dernier_pointeur: (0, 0.0, 0.0),
             #[cfg(feature = "forms")]
             form_fields: Vec::new(),
             #[cfg(feature = "markup")]
@@ -1442,6 +1494,40 @@ impl PdfView {
     }
 
     pub fn est_protege(&self) -> bool { self.protege }
+    pub fn set_traces(&mut self, t: Vec<Trace>, cx: &mut Context<Self>) { self.traces = t; cx.notify(); }
+    pub fn set_editeur_trace(&mut self, e: Option<(u64, gpui::AnyView)>, cx: &mut Context<Self>) { self.editeur_trace = e; cx.notify(); }
+    pub fn set_dessin(&mut self, d: Option<bool>, cx: &mut Context<Self>) { self.dessin = d; self.sel_drag = None; self.text_sel = None; cx.notify(); }
+    /// Taille d'une page (points) sans la rotation choisie dans Yorg.
+    pub fn taille_origine(&self, i: usize) -> (f32, f32) {
+        let (l, h) = self.taille_page(i);
+        if self.rotation % 2 == 1 { (h, l) } else { (l, h) }
+    }
+    fn pointer(&mut self, pos: gpui::Point<gpui::Pixels>, phase: u8, cx: &mut Context<Self>) {
+        if let Some((p, n)) = self.point_to_page(pos) { self.dernier_pointeur = (p, n.x, n.y); }
+        else if phase == 0 { return; }
+        let (p, x, y) = self.dernier_pointeur;
+        cx.emit(PdfEvent::Pointeur(p, x, y, phase));
+    }
+    /// Ajout lecteur-pdf : ou en est la lecture, en pages (3.5 : milieu de la quatrieme page).
+    pub fn position(&self) -> f32 {
+        if self.dims.is_empty() { return 0.0; }
+        self.activer();
+        let (pw, y) = (self.page_width(), f32::from(-self.scroll.offset().y));
+        let i = current_page(&self.dims, pw, y);
+        i as f32 + ((y - page_top_y(&self.dims, pw, i)) / display_height(self.dims[i], pw).max(1.0)).clamp(-0.05, 1.0)
+    }
+    pub fn aller_position(&mut self, p: f32, cx: &mut Context<Self>) {
+        if self.dims.is_empty() { return; }
+        self.activer();
+        let (pw, i) = (self.page_width(), (p.max(0.0) as usize).min(self.dims.len() - 1));
+        let y = page_top_y(&self.dims, pw, i) + (p - i as f32) * display_height(self.dims[i], pw);
+        let max = f32::from(self.scroll.max_offset().y).max(0.0);
+        self.arreter_defilement();
+        self.scroll.set_offset(point(self.scroll.offset().x, px(-y.clamp(0.0, max))));
+        cx.notify();
+    }
+    /// Ajout lecteur-pdf : pas de surlignage ni de commentaire depuis cette vue.
+    pub fn set_lecture_seule(&mut self) { self.on_create = None; self.on_highlight = None; self.on_survol = None; }
     pub fn set_zones(&mut self, zones: Vec<Zone>, cx: &mut Context<Self>) { self.zones = zones; cx.notify(); }
     /// Pose une vue dans une zone ; elle suit la page, le zoom et la rotation.
     pub fn set_editeur(&mut self, e: Option<(usize, gpui::AnyView)>, cx: &mut Context<Self>) { self.editeur = e; cx.notify(); }
@@ -1547,7 +1633,7 @@ impl PdfView {
                 this.fin_selection(cx);
             })))
             .child(div().w(px(1.0)).h(px(18.0)).mx(px(3.0)).bg(style.border));
-        for (k, (nom, c)) in Self::COULEURS_SURLIGNAGE.iter().enumerate() {
+        for (k, (nom, c)) in Self::COULEURS_SURLIGNAGE.iter().enumerate().filter(|_| self.on_create.is_some()) {
             let couleur: Hsla = gpui::rgb(*c).into();
             let label: SharedString = (*nom).into();
             barre = barre.child(
@@ -3250,6 +3336,64 @@ impl Render for PdfView {
                     );
                 }
             }
+            // Ajout lecteur-pdf : dessins de l'application.
+            let points = if self.rotation % 2 == 1 { self.dims[i].1 } else { self.dims[i].0 };
+            let k_pt = page_width / points.max(1.0);
+            let ici: Vec<Trace> = self.traces.iter().filter(|t| t.page == i).cloned().collect();
+            if !ici.is_empty() {
+                let (rot, bleu): (u8, Hsla) = (self.rotation, gpui::rgb(0x3a85f7).into());
+                let place = move |p: [f32; 2]| { let r = tourner_rect(NormRect { x: p[0], y: p[1], w: 0.0, h: 0.0 }, rot); (r.x * page_width, r.y * disp_h) };
+                for t in ici.iter().filter(|t| t.genre >= 3) {
+                    let (x, y) = place(t.points[0]);
+                    let r = tourner_rect(NormRect { x: t.cadre[0], y: t.cadre[1], w: t.cadre[2] - t.cadre[0], h: t.cadre[3] - t.cadre[1] }, rot);
+                    if let Some(im) = &t.image {
+                        slot = slot.child(img(im.clone()).absolute().left(px(r.x * page_width)).top(px(r.y * disp_h)).w(px(r.w * page_width)).h(px(r.h * disp_h)));
+                    } else if t.genre == 3 {
+                        let corps = t.taille * k_pt;
+                        let d = div().absolute().left(px(x)).top(px(y)).font_family("Arial").text_size(px(corps)).line_height(px(corps * 1.2)).text_color(t.couleur);
+                        slot = slot.child(match &self.editeur_trace {
+                            Some((e, vue)) if *e == t.id => d.w(px((0.98 * page_width - x).max(90.0))).child(vue.clone()),
+                            _ => d.whitespace_nowrap().children(t.lignes.iter().map(|l| div().h(px(corps * 1.2)).child(l.clone()))),
+                        });
+                    }
+                }
+                slot = slot.child(gpui::canvas(|_, _, _| (), move |b, _, window, _| {
+                    let q = |p: [f32; 2]| { let (x, y) = place(p); point(b.origin.x + px(x), b.origin.y + px(y)) };
+                    for t in &ici {
+                        let l = (t.taille * k_pt).max(0.8);
+                        match t.genre {
+                            0 => tracer(window, &t.points.iter().map(|p| q(*p)).collect::<Vec<_>>(), l, t.couleur),
+                            1 => {
+                                let (a, z) = (place(t.points[0]), place(t.points[1]));
+                                let v = |p: (f32, f32)| point(b.origin.x + px(p.0), b.origin.y + px(p.1));
+                                // Les barbes sont calculees en points, comme dans la copie.
+                                let [m, n] = barbes((a.0 / k_pt, a.1 / k_pt), (z.0 / k_pt, z.1 / k_pt), t.taille).map(|p| v((p.0 * k_pt, p.1 * k_pt)));
+                                tracer(window, &[v(a), v(z)], l, t.couleur);
+                                tracer(window, &[m, v(z)], l, t.couleur);
+                                tracer(window, &[n, v(z)], l, t.couleur);
+                            }
+                            2 => {
+                                let (a, z) = (q(t.points[0]), q(t.points[1]));
+                                let (x0, y0, x1, y1) = (a.x.min(z.x), a.y.min(z.y), a.x.max(z.x), a.y.max(z.y));
+                                let m = px(l / 2.0);
+                                let cadre = gpui::Bounds::new(point(x0 - m, y0 - m), gpui::size(x1 - x0 + m * 2.0, y1 - y0 + m * 2.0));
+                                window.paint_quad(gpui::outline(cadre, t.couleur, gpui::BorderStyle::Solid).border_widths(px(l)));
+                            }
+                            _ => {}
+                        }
+                        if t.choisi {
+                            let (a, z) = (q([t.cadre[0], t.cadre[1]]), q([t.cadre[2], t.cadre[3]]));
+                            let m = px(5.0);
+                            let (x0, y0, x1, y1) = (a.x.min(z.x) - m, a.y.min(z.y) - m, a.x.max(z.x) + m, a.y.max(z.y) + m);
+                            if t.genre != 1 { window.paint_quad(gpui::outline(gpui::Bounds::new(point(x0, y0), gpui::size(x1 - x0, y1 - y0)), bleu, gpui::BorderStyle::Dashed)); }
+                            for p in &t.poignees {
+                                let c = q(*p);
+                                window.paint_quad(gpui::fill(gpui::Bounds::new(point(c.x - m, c.y - m), gpui::size(m * 2.0, m * 2.0)), gpui::white()).corner_radii(m).border_widths(px(1.5)).border_color(bleu));
+                            }
+                        }
+                    }
+                }).absolute().top_0().left_0().size_full());
+            }
             // Ajout lecteur-pdf : champs a remplir, teintes pour qu'on les voie.
             if !self.zones.is_empty() {
                 let points = if self.rotation % 2 == 1 { self.dims[i].1 } else { self.dims[i].0 };
@@ -3271,6 +3415,15 @@ impl Render for PdfView {
                             .on_click(cx.listener(move |_, _, _, cx| cx.emit(PdfEvent::ZoneCliquee(zi)))),
                     });
                 }
+            }
+            // Ajout lecteur-pdf : pendant le dessin, la page entiere recoit la souris.
+            if let Some(croix) = self.dessin {
+                slot = slot.child(div().id(("pdf-dessin", i)).absolute().inset_0().block_mouse_except_scroll()
+                    .cursor(if croix { gpui::CursorStyle::Crosshair } else { gpui::CursorStyle::Arrow })
+                    .on_mouse_down(MouseButton::Left, cx.listener(|this, e: &MouseDownEvent, _, cx| { cx.stop_propagation(); this.pointer(e.position, 0, cx); }))
+                    .on_mouse_move(cx.listener(|this, e: &MouseMoveEvent, _, cx| if e.pressed_button == Some(MouseButton::Left) { this.pointer(e.position, 1, cx) }))
+                    .on_mouse_up(MouseButton::Left, cx.listener(|this, e: &gpui::MouseUpEvent, _, cx| { cx.stop_propagation(); this.pointer(e.position, 2, cx); }))
+                    .on_mouse_up_out(MouseButton::Left, cx.listener(move |this, e: &gpui::MouseUpEvent, _, cx| if this.dernier_pointeur.0 == i { this.pointer(e.position, 2, cx) })));
             }
             // Form-field widgets (forms): transparent click targets like links,
             // with a faint hover so a fillable field reads as interactive. A
@@ -3612,7 +3765,7 @@ impl Render for PdfView {
             )
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, _window, cx| {
                 // Une saisie dans la page garde toutes ses touches.
-                if this.editeur.is_some() { return; }
+                if this.editeur.is_some() || this.editeur_trace.is_some() { return; }
                 let key = ev.keystroke.key.as_str();
                 this.derniere_touche = Some((key.to_string(), std::time::Instant::now()));
                 // Alt+Gauche / Alt+Droite : revenir / repartir apres un saut.

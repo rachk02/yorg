@@ -14,7 +14,7 @@ yorg-commun = { path = "../commun" }
 gpui = { package = "gpui-pre", version = "=0.3.16" }
 gpui_platform = { package = "gpui-pre-platform", version = "=0.3.16" }
 gpui-pdf = { path = "../../vendor/gpui-pdf", features = ["search"] }
-image = { version = "0.25", default-features = false, features = ["png"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
 raw-window-handle = "0.6"
 # Copie annotee : ecriture des surlignages et commentaires dans un PDF.
 lopdf = { version = "0.47", default-features = false }

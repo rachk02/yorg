@@ -40,6 +40,14 @@ Un PDF protégé demande son mot de passe, que Yorg ne garde pas. L'impression (
 
 Sélection de texte avec une barre d'actions : copier, copier avec la référence, surligner en 4 couleurs, rechercher, recherche web, traduire. Les commentaires s'écrivent sur place, dans une bande sous le passage, ou se posent n'importe où dans la page ; ils reviennent au survol. Un ruban en haut de la page la marque. Tout est gardé par document, à côté du PDF qui n'est pas modifié, et se copie en Markdown. Un bouton les affiche tous à droite de la page. Pour les partager, « Copie avec les notes » (Ctrl+Maj+S) écrit une copie du PDF que les autres lecteurs affichent avec ses surlignages et ses commentaires. Historique de navigation (Alt+Gauche, Alt+Droite).
 
+### Dessiner et signer
+
+Un stylo, des flèches, des cadres, du texte et votre signature se posent sur la page, se déplacent et se retirent. La signature se trace à la souris ou vient d'une photo, dont le papier est effacé ; elle reste sur le PC. C'est une image de votre signature, pas une signature électronique certifiée.
+
+### Comparer
+
+Deux documents, ou deux endroits du même, s'affichent côte à côte. Leur défilement peut être lié, avec l'écart de votre choix.
+
 ### Remplir et ranger
 
 Un formulaire PDF se remplit dans la page : texte, cases, choix et listes. « Ranger les pages » (Ctrl+Maj+P) les montre toutes : on les glisse, on les tourne, on en retire ou on en extrait, et on y ajoute un autre PDF. Dans les deux cas, l'original reste intact et le résultat va dans une copie.
@@ -71,7 +79,9 @@ F1 affiche la liste dans l'application.
 | Ctrl+W | Fermer l'onglet (le dernier ramène à la bibliothèque) |
 | Alt+Origine | Bibliothèque par-dessus la lecture |
 | Ctrl+P | Imprimer |
-| Ctrl+S | Enregistrer une copie avec les notes et les réponses |
+| Ctrl+S | Enregistrer une copie avec notes, dessins et réponses |
+| Ctrl+Maj+D | Dessiner sur les pages, signer |
+| Ctrl+Maj+K | Comparer deux documents côte à côte |
 | Ctrl+Maj+P | Ranger les pages |
 | Ctrl+Tab, Ctrl+Maj+Tab | Onglet suivant ou précédent |
 | Ctrl+B | Afficher ou masquer la barre latérale |
@@ -147,7 +157,7 @@ Yorg n'a ni compte ni serveur : aucune donnée n'est envoyée. Rien ne se connec
 
 ## Installation
 
-Aucune version téléchargeable n'est encore publiée : Yorg se compile depuis les sources (voir plus bas). Le dossier `packaging` contient un script d'installateur Inno Setup, pas encore testé.
+Une première préversion (0.1.0-rc.1) est à télécharger dans les Releases du dépôt, en installateur ou en version portable. Le dossier `packaging` contient le script de l'installateur (Inno Setup), utilisé à chaque publication.
 
 **Numérotation des versions.** Yorg avance doucement : les numéros restent en `0.x.y` et ne dépassent jamais `0.9.x`, avec des étapes bêta, candidate (rc) et définitive. Les règles sont dans [docs/versions.md](docs/versions.md).
 
@@ -165,7 +175,7 @@ Les exécutables sont produits dans `target\release` : `Yorg.exe` (l'accueil) et
 .\scripts\installer.ps1
 ```
 
-Un workflow GitHub (`.github/workflows/compilation.yml`) compile Yorg sous Windows à chaque envoi ; il n'a pas encore été testé.
+Un workflow GitHub (`.github/workflows/compilation.yml`) compile Yorg sous Windows à chaque envoi.
 
 ## Organisation du dépôt
 
@@ -198,7 +208,7 @@ Le détail des versions est dans [CHANGELOG.md](CHANGELOG.md).
 ## Ce que Yorg ne fera pas
 
 - Pas de compte ni de synchronisation entre appareils.
-- Pas de modification du texte d'un PDF ni de signature.
+- Pas de modification du texte d'un PDF ni de signature électronique certifiée.
 - Pas de lecture à voix haute.
 - Pas d'autre système que Windows pour l'instant.
 
@@ -207,10 +217,10 @@ Le détail des versions est dans [CHANGELOG.md](CHANGELOG.md).
 - **hayro**, qui lit et rend les PDF.
 - **GPUI**, de Zed Industries, pour l'interface du lecteur.
 - **gpui-pdf**, de packetThrower, dont `vendor/gpui-pdf` est une copie modifiée.
-- **Lucide**, pour les icônes.
+- **Hugeicons**, **Quiet** et **Lucide**, pour les icônes.
 
 ## Licence
 
 Yorg est publié sous licence **GNU GPL version 3** : voir [LICENSE](LICENSE). Éditeur : Mcarre.
 
-Yorg s'appuie sur d'autres projets, listés dans [THIRD_PARTY.md](THIRD_PARTY.md). En particulier, `vendor/gpui-pdf` est une copie **modifiée** de [gpui-pdf](https://github.com/packetThrower/gpui-pdf), sous licence MIT (voir `vendor/gpui-pdf/LICENSE`), et les icônes viennent de [Hugeicons\](https://hugeicons.com) et de [Quiet\](https://github.com/s1dashu/quiet-md), sous licence MIT, et de [Lucide](https://lucide.dev), sous licence ISC (voir `assets/icones/LICENCE-lucide.txt`).
+Yorg s'appuie sur d'autres projets, listés dans [THIRD_PARTY.md](THIRD_PARTY.md). En particulier, `vendor/gpui-pdf` est une copie **modifiée** de [gpui-pdf](https://github.com/packetThrower/gpui-pdf), sous licence MIT (voir `vendor/gpui-pdf/LICENSE`), et les icônes viennent de [Hugeicons](https://hugeicons.com) et de [Quiet](https://github.com/s1dashu/quiet-md), sous licence MIT, et de [Lucide](https://lucide.dev), sous licence ISC (voir `assets/icones/LICENCE-lucide.txt`).

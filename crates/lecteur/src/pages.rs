@@ -161,6 +161,18 @@ pub fn composer(sources: &[&[u8]], plan: &[Feuille]) -> Result<Vec<u8>, String> 
                 if let Ok(Object::Array(v)) = d.get_mut(cle) { v.retain(|o| o.as_reference().map_or(true, |id| presents.contains(&id))); }
             }
         }
+        // Un champ dont tous les carres sont partis part aussi, avec sa reponse.
+        loop {
+            let vides: HashSet<ObjectId> = doc.objects.iter().filter(|(_, o)| o.as_dict().is_ok_and(|d| (d.has(b"T") || d.has(b"FT")) && !d.has(b"Subtype") && d.get(b"Kids").and_then(Object::as_array).is_ok_and(|v| v.is_empty()))).map(|(id, _)| *id).collect();
+            if vides.is_empty() { break; }
+            for id in &vides { doc.objects.remove(id); }
+            for o in doc.objects.values_mut() {
+                let Ok(d) = o.as_dict_mut() else { continue };
+                for cle in [&b"Kids"[..], b"Fields"] {
+                    if let Ok(Object::Array(v)) = d.get_mut(cle) { v.retain(|o| o.as_reference().map_or(true, |id| !vides.contains(&id))); }
+                }
+            }
+        }
         let plan_id = doc.get_dictionary(racine).ok().and_then(|d| d.get(b"Outlines").ok()?.as_reference().ok());
         if let Some(p) = plan_id {
             let n = trier_plan(&mut doc, p, &noms, &mut HashSet::new(), 0);

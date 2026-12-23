@@ -91,6 +91,7 @@ impl Lecteur {
         self.vs.plan_clic = None;
         self.vs.mdp = None;
         self.oublier_reponses(cx);
+        self.oublier_dessins(cx);
         self.vs.marge_ouverte = false;
         self.vs.survole = None;
         self.vs.zoom_marge = None;
@@ -432,6 +433,22 @@ impl Lecteur {
     pub fn imprimer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some((doc, rotation, page)) = self.vue.as_ref().and_then(|v| { let v = v.read(cx); Some((v.document()?, v.rotation(), v.page_courante())) }) else { return };
         if self.impression.is_some() { return; }
+        // Dessins et signature s'impriment ; surlignages et commentaires, seulement par une copie.
+        if let (false, Some(c)) = (self.dessins.liste.is_empty(), self.courant.clone()) {
+            let (reponses, dessins) = (self.reponses.a_ecrire(), self.dessins.liste.clone());
+            cx.spawn_in(window, async move |this, cx| {
+                let r = cx.background_executor().spawn(async move { fabriquer_copie(&c, vec![], vec![], reponses, dessins) }).await;
+                let _ = this.update_in(cx, |this, window, cx| match r {
+                    Ok((_, doc, _)) => this.lancer_impression(doc, rotation, page, window, cx),
+                    Err(e) => this.avertir(e, None, cx),
+                });
+            }).detach();
+            return;
+        }
+        self.lancer_impression(doc, rotation, page, window, cx);
+    }
+    fn lancer_impression(&mut self, doc: Arc<gpui_pdf::Document>, rotation: u8, page: usize, window: &mut Window, cx: &mut Context<Self>) {
+        if self.impression.is_some() { return; }
         let arret = Arc::new(std::sync::atomic::AtomicBool::new(false));
         self.impression = Some(arret.clone());
         let nom = self.courant.as_ref().map(|c| nom_court(c).to_string()).unwrap_or_default();
@@ -474,20 +491,20 @@ impl Lecteur {
     pub fn enregistrer_copie(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(source) = self.courant.clone().filter(|_| self.vue.is_some()) else { return };
         let reponses = self.reponses.a_ecrire();
-        if self.surlignages.is_empty() && self.signets.is_empty() && reponses.is_empty() {
-            self.avertir("Rien à ajouter à une copie : pas encore de note, de ruban ni de réponse dans ce document.", None, cx);
+        if self.surlignages.is_empty() && self.signets.is_empty() && reponses.is_empty() && self.dessins.liste.is_empty() {
+            self.avertir("Rien à ajouter à une copie : pas encore de note, de dessin ni de réponse dans ce document.", None, cx);
             return;
         }
         let rubans: Vec<(usize, String)> = self.signets.iter().map(|&p| (p, self.titre_ruban(p, cx).to_string())).collect();
-        let notes = self.surlignages.clone();
+        let (notes, dessins) = (self.surlignages.clone(), self.dessins.liste.clone());
         let nom = source.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
         let dossier = source.parent().map(|d| d.to_path_buf()).unwrap_or_default();
-        let choix = cx.prompt_for_new_path(&dossier, Some(&format!("{nom} ({}).pdf", if notes.is_empty() && rubans.is_empty() { "rempli" } else { "avec notes" })));
+        let choix = cx.prompt_for_new_path(&dossier, Some(&format!("{nom} ({}).pdf", if notes.is_empty() && rubans.is_empty() && dessins.is_empty() { "rempli" } else { "avec notes" })));
         cx.spawn_in(window, async move |this, cx| {
             let Ok(Ok(Some(mut cible))) = choix.await else { return };
             if !est_pdf(&cible) { let mut n = cible.into_os_string(); n.push(".pdf"); cible = n.into(); }
             let f = cible.clone();
-            let r = cx.background_executor().spawn(async move { ecrire_copie(&source, &f, notes, rubans, reponses) }).await;
+            let r = cx.background_executor().spawn(async move { ecrire_copie(&source, &f, notes, rubans, reponses, dessins) }).await;
             let _ = this.update(cx, |this, cx| match r {
                 Ok(0) => this.avertir("Copie enregistrée.", Some(cible), cx),
                 Ok(n) => this.avertir(format!("Copie enregistrée, mais {n} surlignage{} n'a pas été retrouvé dans le texte.", if n > 1 { "s" } else { "" }), Some(cible), cx),
@@ -748,6 +765,7 @@ impl Lecteur {
     pub fn armer_pose(&mut self, oui: bool, cx: &mut Context<Self>) {
         self.vs.pose = oui;
         self.vs.ensemble = false;
+        if oui { self.oublier_mode_dessin(cx); }
         if let Some(v) = self.vue.clone() { v.update(cx, |v, cx| v.set_pose(oui, cx)); }
         cx.notify();
     }
@@ -982,6 +1000,7 @@ impl Lecteur {
             }
             let volet = self.vs.volet;
             droite = droite
+                .child(bouton_icone("dessiner", "i/stylo.svg", self.dessins.actif, "Dessiner et signer (Ctrl+Maj+D)", p).on_click(cx.listener(|this, _, window, cx| this.basculer_dessin(window, cx))))
                 .child(bouton_icone("commenter", "i/commentaire.svg", self.vs.pose, "Commenter : cliquez ensuite dans la page", p)
                     .on_click(cx.listener(|this, _, _, cx| { let o = !this.vs.pose; this.armer_pose(o, cx); })))
                 .when(self.a_des_commentaires(), |d| d.child(bouton_icone("marge", "i/marge.svg", self.reglages.notes, if self.reglages.notes { "Masquer les commentaires à droite (Ctrl+Maj+M)" } else { "Afficher tous les commentaires à droite (Ctrl+Maj+M)" }, p)
@@ -1001,9 +1020,16 @@ impl Lecteur {
 
 /// Ecrit la copie annotee ; renvoie le nombre de passages introuvables. Le fichier n'apparait
 /// a sa place qu'une fois complet et relu.
-fn ecrire_copie(source: &std::path::Path, cible: &std::path::Path, notes: Vec<Surlignage>, rubans: Vec<(usize, String)>, reponses: Vec<(String, String)>) -> Result<usize, String> {
+fn ecrire_copie(source: &std::path::Path, cible: &std::path::Path, notes: Vec<Surlignage>, rubans: Vec<(usize, String)>, reponses: Vec<(String, String)>, dessins: Vec<dessin::Trait>) -> Result<usize, String> {
     let meme = |a: &std::path::Path, b: &std::path::Path| matches!((fs::canonicalize(a), fs::canonicalize(b)), (Ok(a), Ok(b)) if a == b);
     if meme(source, cible) { return Err("Choisissez un autre nom : l'original n'est jamais remplacé.".into()); }
+    let (sortie, _, perdus) = fabriquer_copie(source, notes, rubans, reponses, dessins)?;
+    poser_fichier(cible, &sortie)?;
+    Ok(perdus)
+}
+/// La copie en memoire : ses octets, le document relu, et le nombre de passages introuvables.
+type Copie = (Arc<Vec<u8>>, Arc<gpui_pdf::Document>, usize);
+fn fabriquer_copie(source: &std::path::Path, notes: Vec<Surlignage>, rubans: Vec<(usize, String)>, reponses: Vec<(String, String)>, dessins: Vec<dessin::Trait>) -> Result<Copie, String> {
     let mut octets = fs::read(source).map_err(|e| format!("Le PDF n'a pas pu être lu ({e})."))?;
     if !reponses.is_empty() { octets = formulaire::remplir(&octets, &reponses, false)?; }
     let doc = gpui_pdf::parse(Arc::new(octets.clone())).map_err(|e| match e {
@@ -1025,14 +1051,13 @@ fn ecrire_copie(source: &std::path::Path, cible: &std::path::Path, notes: Vec<Su
         let couleur = PdfView::COULEURS_SURLIGNAGE.iter().find(|c| c.0 == s.couleur).map_or(0xf5c518, |c| c.1);
         Some(copie::Marque { id: s.id, page: s.page, couleur, rects, note: s.note, libre })
     }).collect();
-    let sortie = if marques.is_empty() && rubans.is_empty() { octets } else { copie::copie_annotee(octets, &marques, &rubans, &copie::maintenant())? };
+    let dessins = dessin::pour_copie(dessins, &pages);
+    let sortie = if marques.is_empty() && rubans.is_empty() && dessins.is_empty() { octets } else { copie::copie_annotee(octets, &marques, &rubans, &dessins, &copie::maintenant())? };
     let sortie = Arc::new(sortie);
     // Relue avant d'etre posee : une copie abimee ne doit jamais remplacer un bon fichier.
-    if gpui_pdf::parse(sortie.clone()).ok().map(|d| gpui_pdf::page_dims(&d).len()) != Some(pages.len()) {
-        return Err("La copie n'a pas pu être vérifiée ; rien n'a été enregistré.".into());
-    }
-    poser_fichier(cible, &sortie)?;
-    Ok(perdus)
+    let relu = gpui_pdf::parse(sortie.clone()).ok().filter(|d| gpui_pdf::page_dims(d).len() == pages.len());
+    let relu = relu.ok_or("La copie n'a pas pu être vérifiée ; rien n'a été enregistré.")?;
+    Ok((sortie, relu, perdus))
 }
 /// Ecrit a cote puis renomme : un arret en route ne laisse jamais un fichier a moitie ecrit.
 pub fn poser_fichier(cible: &std::path::Path, octets: &[u8]) -> Result<(), String> {

@@ -124,6 +124,119 @@ fn annotation(doc: &mut Document, r: &Repere, m: &Marque, page: ObjectId, date: 
     Some(doc.add_object(a))
 }
 
+/// Un dessin pose sur une page : points en fractions de la page vue, taille en points.
+pub struct Dessin {
+    pub page: usize,
+    pub genre: Trace,
+    pub couleur: u32,
+    /// Epaisseur du trait, ou corps du texte.
+    pub taille: f32,
+    pub points: Vec<[f32; 2]>,
+    /// Lignes deja coupees.
+    pub lignes: Vec<String>,
+    /// Largeur, hauteur, puis pixels RVBA.
+    pub image: Option<(u32, u32, Vec<u8>)>,
+}
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Trace { Stylo, Fleche, Cadre, Texte, Image }
+
+fn dessin(doc: &mut Document, r: &Repere, m: &Dessin, page: ObjectId, date: &str, police: &mut Option<ObjectId>) -> Option<ObjectId> {
+    let pts: Vec<(f32, f32)> = m.points.iter().map(|p| r.point(p[0], p[1])).collect();
+    let (p0, p1) = (*pts.first()?, *pts.last()?);
+    let [ro, ve, bl] = [16, 8, 0].map(|d| ((m.couleur >> d) & 255) as f32 / 255.);
+    let mut marge = m.taille + 1.;
+    let mut coins = pts.clone();
+    let mut o: Vec<u8> = format!("q {ro:.3} {ve:.3} {bl:.3} RG {ro:.3} {ve:.3} {bl:.3} rg {:.2} w 1 J 1 j\n", m.taille).into_bytes();
+    let mut ressources = Dictionary::new();
+    let mut a = dictionary! {
+        "Type" => "Annot", "P" => page, "F" => 4, "T" => texte("Yorg"), "M" => Object::string_literal(format!("D:{date}")),
+        "C" => vec![ro.into(), ve.into(), bl.into()], "BS" => dictionary! { "W" => m.taille },
+    };
+    match m.genre {
+        Trace::Stylo => {
+            let mut s = format!("{:.2} {:.2} m\n", p0.0, p0.1);
+            if pts.len() < 3 { s += &format!("{:.2} {:.2} l\n", p1.0 + 0.01, p1.1); }
+            // La meme courbe qu'a l'ecran : elle passe au milieu de deux points voisins.
+            let mut d = p0;
+            for w in pts.windows(2).skip(1) {
+                let (c, f) = (w[0], ((w[0].0 + w[1].0) / 2., (w[0].1 + w[1].1) / 2.));
+                let v = |a: f32, c: f32| a + (c - a) * 2. / 3.;
+                s += &format!("{:.2} {:.2} {:.2} {:.2} {:.2} {:.2} c\n", v(d.0, c.0), v(d.1, c.1), v(f.0, c.0), v(f.1, c.1), f.0, f.1);
+                d = f;
+            }
+            if pts.len() > 2 { s += &format!("{:.2} {:.2} l\n", p1.0, p1.1); }
+            o.extend((s + "S").bytes());
+            a.set("Subtype", "Ink");
+            a.set("InkList", vec![Object::Array(pts.iter().flat_map(|p| [p.0.into(), p.1.into()]).collect())]);
+        }
+        Trace::Fleche => {
+            let [x, y] = gpui_pdf::barbes(p0, p1, m.taille);
+            o.extend(format!("{:.2} {:.2} m {:.2} {:.2} l S {:.2} {:.2} m {:.2} {:.2} l {:.2} {:.2} l S", p0.0, p0.1, p1.0, p1.1, x.0, x.1, p1.0, p1.1, y.0, y.1).bytes());
+            coins.extend([x, y]);
+            a.set("Subtype", "Line");
+            a.set("L", vec![p0.0.into(), p0.1.into(), p1.0.into(), p1.1.into()]);
+            a.set("LE", vec!["None".into(), "OpenArrow".into()]);
+        }
+        Trace::Cadre => {
+            o.extend(format!("{:.2} {:.2} {:.2} {:.2} re S", p0.0.min(p1.0), p0.1.min(p1.1), (p1.0 - p0.0).abs(), (p1.1 - p0.1).abs()).bytes());
+            a.set("Subtype", "Square");
+        }
+        Trace::Texte => {
+            // Le texte se lit droit meme sur une page tournee.
+            let [u, v] = m.points[0];
+            let (x, y) = (r.point(u + 0.1, v), r.point(u, v - 0.1));
+            let unite = |q: (f32, f32)| { let (dx, dy) = (q.0 - p0.0, q.1 - p0.1); let n = dx.hypot(dy).max(0.001); (dx / n, dy / n) };
+            let (dr, ha) = (unite(x), unite(y));
+            let l = m.lignes.iter().map(|s| crate::formulaire::mesure(s, m.taille)).fold(0., f32::max);
+            for (k, s) in m.lignes.iter().enumerate() {
+                let bas = -m.taille * (0.93 + 1.2 * k as f32);
+                o.extend(format!("BT /Helv {:.2} Tf {:.4} {:.4} {:.4} {:.4} {:.2} {:.2} Tm ", m.taille, dr.0, dr.1, ha.0, ha.1, p0.0 + ha.0 * bas, p0.1 + ha.1 * bas).bytes());
+                o.extend(crate::formulaire::litteral(s));
+                o.extend(b" Tj ET\n");
+            }
+            let h = m.taille * 1.2 * m.lignes.len() as f32;
+            coins.extend([(p0.0 + dr.0 * l, p0.1 + dr.1 * l), (p0.0 - ha.0 * h, p0.1 - ha.1 * h), (p0.0 + dr.0 * l - ha.0 * h, p0.1 + dr.1 * l - ha.1 * h)]);
+            marge = 1.;
+            let f = *police.get_or_insert_with(|| doc.add_object(dictionary! { "Type" => "Font", "Subtype" => "Type1", "BaseFont" => "Helvetica", "Encoding" => "WinAnsiEncoding" }));
+            ressources.set("Font", dictionary! { "Helv" => f });
+            a.set("Subtype", "FreeText");
+            a.set("Contents", texte(&m.lignes.join("\n")));
+            a.set("DA", Object::string_literal(format!("{ro:.3} {ve:.3} {bl:.3} rg /Helv {:.1} Tf", m.taille)));
+            // Pas de cadre autour du texte.
+            a.set("BS", dictionary! { "W" => 0 });
+            a.remove(b"C");
+        }
+        Trace::Image => {
+            let (l, h, px) = m.image.as_ref()?;
+            let [u0, v0] = m.points[0];
+            let [u1, v1] = *m.points.last()?;
+            let (bg, bd, hg) = (r.point(u0, v1), r.point(u1, v1), r.point(u0, v0));
+            let gris = |filtre: fn(&[u8; 4]) -> Vec<u8>| px.as_chunks::<4>().0.iter().flat_map(filtre).collect::<Vec<u8>>();
+            let base = |espace: &str| dictionary! { "Type" => "XObject", "Subtype" => "Image", "Width" => *l as i64, "Height" => *h as i64, "ColorSpace" => Object::Name(espace.into()), "BitsPerComponent" => 8 };
+            let mut masque = Stream::new(base("DeviceGray"), gris(|p| vec![p[3]]));
+            let _ = masque.compress();
+            let masque = doc.add_object(masque);
+            let mut image = Stream::new(base("DeviceRGB"), gris(|p| p[..3].to_vec()));
+            image.dict.set("SMask", masque);
+            let _ = image.compress();
+            let image = doc.add_object(image);
+            ressources.set("XObject", dictionary! { "Im" => image });
+            o.extend(format!("{:.3} {:.3} {:.3} {:.3} {:.2} {:.2} cm /Im Do", bd.0 - bg.0, bd.1 - bg.1, hg.0 - bg.0, hg.1 - bg.1, bg.0, bg.1).bytes());
+            coins = vec![bg, bd, hg, (bd.0 + hg.0 - bg.0, bd.1 + hg.1 - bg.1)];
+            marge = 0.;
+            a.set("Subtype", "Stamp");
+        }
+    }
+    o.extend(b"\nQ");
+    let (x, y): (Vec<f32>, Vec<f32>) = coins.into_iter().unzip();
+    let bord = |v: &[f32], f: fn(f32, f32) -> f32, d: f32| v.iter().copied().fold(d, f);
+    let cadre: Vec<Object> = [bord(&x, f32::min, f32::INFINITY) - marge, bord(&y, f32::min, f32::INFINITY) - marge, bord(&x, f32::max, f32::NEG_INFINITY) + marge, bord(&y, f32::max, f32::NEG_INFINITY) + marge].map(Object::from).to_vec();
+    let ap = doc.add_object(Stream::new(dictionary! { "Type" => "XObject", "Subtype" => "Form", "BBox" => cadre.clone(), "Resources" => ressources }, o));
+    a.set("AP", dictionary! { "N" => ap });
+    a.set("Rect", cadre);
+    Some(doc.add_object(a))
+}
+
 /// Les pages marquees d'un ruban deviennent un groupe de signets, a la fin du plan.
 fn signets(inc: &mut IncrementalDocument, pages: &[ObjectId], rubans: &[(usize, String)]) -> lopdf::Result<()> {
     let liste: Vec<_> = rubans.iter().filter_map(|(p, t)| Some((*pages.get(*p)?, t))).collect();
@@ -164,15 +277,17 @@ fn signets(inc: &mut IncrementalDocument, pages: &[ObjectId], rubans: &[(usize, 
 }
 
 /// `date` : AAAAMMJJhhmmss suivi du fuseau, au format des PDF.
-pub fn copie_annotee(source: Vec<u8>, marques: &[Marque], rubans: &[(usize, String)], date: &str) -> Result<Vec<u8>, String> {
+pub fn copie_annotee(source: Vec<u8>, marques: &[Marque], rubans: &[(usize, String)], dessins: &[Dessin], date: &str) -> Result<Vec<u8>, String> {
     let illisible = |e: lopdf::Error| format!("Ce PDF n'a pas pu être relu pour en faire une copie ({e}).");
     let doc = Document::load_mem(&source).map_err(|e| if source.windows(8).any(|w| w == b"/Encrypt") { PROTEGE.to_string() } else { illisible(e) })?;
     if doc.is_encrypted() || doc.was_encrypted() || doc.trailer.has(b"Encrypt") { return Err(PROTEGE.into()); }
     let pages: Vec<ObjectId> = doc.page_iter().collect();
     let mut inc = IncrementalDocument::create_from(source, doc);
-    let mut par_page: std::collections::BTreeMap<usize, Vec<&Marque>> = Default::default();
-    for m in marques { par_page.entry(m.page).or_default().push(m); }
-    for (n, liste) in par_page {
+    let mut par_page: std::collections::BTreeMap<usize, (Vec<&Marque>, Vec<&Dessin>)> = Default::default();
+    for m in marques { par_page.entry(m.page).or_default().0.push(m); }
+    for d in dessins { par_page.entry(d.page).or_default().1.push(d); }
+    let mut police = None;
+    for (n, (liste, traces)) in par_page {
         let Some(&id) = pages.get(n) else { continue };
         let (r, mut annots) = {
             let ancien = inc.get_prev_documents();
@@ -180,6 +295,7 @@ pub fn copie_annotee(source: Vec<u8>, marques: &[Marque], rubans: &[(usize, Stri
             (Repere::de(ancien, id), a.unwrap_or_default())
         };
         for m in liste { annots.extend(annotation(&mut inc.new_document, &r, m, id, date).map(Object::from)); }
+        for d in traces { annots.extend(dessin(&mut inc.new_document, &r, d, id, date, &mut police).map(Object::from)); }
         inc.opt_clone_object_to_new_document(id).map_err(illisible)?;
         let page: &mut Dictionary = inc.new_document.get_object_mut(id).and_then(Object::as_dict_mut).map_err(illisible)?;
         page.set("Annots", annots);
@@ -234,7 +350,8 @@ mod essais {
         for (tours, coin) in [(0, (100., 700.)), (1, (100., 200.)), (2, (500., 200.)), (3, (500., 700.))] {
             let source = pdf(tours);
             let m = Marque { id: 7, page: 0, couleur: 0xf5c518, rects: vec![[0., 0., 0.5, 0.1]], note: "Été, œuvre à 10 €".into(), libre: false };
-            let copie = copie_annotee(source.clone(), &[m], &[(0, "Reçu".into())], "20261222153000Z").unwrap();
+            let trait_ = Dessin { page: 0, genre: Trace::Stylo, couleur: 0xd9362b, taille: 2., points: vec![[0.1, 0.1], [0.2, 0.15], [0.3, 0.1]], lignes: vec![], image: None };
+            let copie = copie_annotee(source.clone(), &[m], &[(0, "Reçu".into())], &[trait_], "20261222153000Z").unwrap();
             assert!(copie.starts_with(&source));
             let d = Document::load_mem(&copie).unwrap();
             let page = d.get_dictionary(d.page_iter().next().unwrap()).unwrap();
@@ -247,7 +364,7 @@ mod essais {
 
     #[test]
     fn un_fichier_qui_n_est_pas_un_pdf_est_refuse() {
-        assert!(copie_annotee(b"pas un pdf".to_vec(), &[], &[], "").is_err());
+        assert!(copie_annotee(b"pas un pdf".to_vec(), &[], &[], &[], "").is_err());
     }
 
     #[test]

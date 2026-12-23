@@ -159,7 +159,7 @@ impl Lecteur {
     /// Rappel discret en bas de la page : ce document se remplit.
     pub fn bandeau_formulaire(&self, p: Pal, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let r = &self.reponses;
-        if r.champs.is_empty() || r.masque || self.avis.is_some() || self.maison.ouverte || self.rangement.ouvert || self.panneau_reglages || self.vue.is_none() { return None; }
+        if r.champs.is_empty() || r.masque || self.avis.is_some() || self.maison.ouverte || self.rangement.ouvert || self.dessins.actif || self.panneau_reglages || self.vue.is_none() { return None; }
         let t = apparait("formulaire", 220);
         let tous: BTreeSet<&str> = r.champs.iter().map(|c| c.nom.as_str()).collect();
         let faits: BTreeSet<&str> = r.champs.iter().filter(|c| { let v = r.valeur(c); !v.is_empty() && v != "Off" }).map(|c| c.nom.as_str()).collect();
