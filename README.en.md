@@ -6,7 +6,7 @@
 
 **A lightweight PDF, EPUB and CBZ reader for Windows, written in Rust with GPUI.** A home screen with a grid of covers, a library in the sidebar, and a reader that opens instantly.
 
-![GPL-3.0 license](https://img.shields.io/badge/license-GPL--3.0-blue) ![Windows](https://img.shields.io/badge/platform-Windows-0078D6) ![Rust and GPUI](https://img.shields.io/badge/Rust-GPUI-orange) ![Version 0.1.0-rc.1](https://img.shields.io/badge/version-0.1.0--rc.1-lightgrey)
+![GPL-3.0 license](https://img.shields.io/badge/license-GPL--3.0-blue) ![Windows](https://img.shields.io/badge/platform-Windows-0078D6) ![Rust and GPUI](https://img.shields.io/badge/Rust-GPUI-orange) ![Version 0.1.0-rc.2](https://img.shields.io/badge/version-0.1.0--rc.2-lightgrey)
 
 [![Yorg home screen: the library as a grid of covers](docs/captures/accueil.png)](docs/captures/accueil.png)
 
@@ -161,7 +161,7 @@ Yorg has no account and no server: your documents and notes are never sent. Two 
 
 ## Installation
 
-A first pre-release (0.1.0-rc.1) can be downloaded from the repository's Releases, as an installer or a portable version. The `packaging` folder contains the installer script (Inno Setup), used for each release.
+A pre-release (0.1.0-rc.2) can be downloaded from the repository's Releases, as an installer or a portable version. The `packaging` folder contains the installer script (Inno Setup), used for each release.
 
 Version numbers stay in `0.x.y` and never go beyond `0.9.x`, with beta, candidate (rc) and final stages. The rules are in [docs/versions.md](docs/versions.md) (in French).
 

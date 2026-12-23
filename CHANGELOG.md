@@ -1,6 +1,6 @@
 # Historique des versions
 
-## 0.1.0-rc.2 (à venir)
+## 0.1.0-rc.2 (candidate)
 
 L'essentiel : les livres EPUB et les bandes dessinées CBZ, des onglets, un affichage au choix, des notes dans la marge, l'impression, les formulaires, le dessin et la signature, le rangement des pages et la comparaison de deux documents. Vos données de la version précédente sont gardées.
 
