@@ -165,7 +165,7 @@ impl Lecteur {
         let faits: BTreeSet<&str> = r.champs.iter().filter(|c| { let v = r.valeur(c); !v.is_empty() && v != "Off" }).map(|c| c.nom.as_str()).collect();
         let texte = if r.valeurs.is_empty() { "Formulaire : cliquez dans un champ pour le remplir".to_string() } else { format!("Formulaire : {} champ{} rempli{} sur {}", faits.len(), if faits.len() > 1 { "s" } else { "" }, if faits.len() > 1 { "s" } else { "" }, tous.len()) };
         Some(div().absolute().left_0().right_0().bottom(px(18. - 8. * (1. - t))).flex().justify_center().child(
-            div().id("formulaire").occlude().opacity(t).flex().items_center().gap(px(8.)).pl(px(12.)).pr(px(6.)).py(px(6.)).rounded(px(11.))
+            div().id("formulaire").block_mouse_except_scroll().opacity(t).flex().items_center().gap(px(8.)).pl(px(12.)).pr(px(6.)).py(px(6.)).rounded(px(11.))
                 .bg(p.contenu).border_1().border_color(p.bordure).shadow_lg()
                 .child(icone("i/modifier.svg", p.texte, 18.))
                 .child(div().min_w_0().truncate().pr(px(4.)).child(texte))

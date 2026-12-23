@@ -844,7 +844,7 @@ impl Lecteur {
                 .child(petit("bande-modifier", "i/modifier.svg", "Modifier").on_click(cx.listener(move |this, _, window, cx| this.ecrire_commentaire(id, window, cx))))
                 .child(oter)
         };
-        Some(div().id("bande").absolute().left(px(x.clamp(8., (lv - l - 8.).max(8.)))).top(px(y + 5. * (1. - t))).w(px(l)).opacity(t).occlude()
+        Some(div().id("bande").absolute().left(px(x.clamp(8., (lv - l - 8.).max(8.)))).top(px(y + 5. * (1. - t))).w(px(l)).opacity(t).block_mouse_except_scroll()
             .rounded(px(11.)).bg(p.contenu).border_1().border_color(p.bordure).shadow_lg()
             .on_hover(cx.listener(move |this, dessus: &bool, _, cx| this.survoler_note(dessus.then_some(id), cx)))
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())

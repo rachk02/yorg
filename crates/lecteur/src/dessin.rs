@@ -462,7 +462,7 @@ impl Lecteur {
             ("ds-texte", "i/texte.svg", "Texte", Outil::Trace(Trace::Texte)), ("ds-signature", "i/signature.svg", "Signature", Outil::Trace(Trace::Image)),
         ];
         let sep = || div().w(px(1.)).h(px(18.)).mx(px(4.)).bg(p.bordure);
-        let mut b = div().id("barre-dessin").occlude().opacity(t).flex().items_center().gap(px(2.)).px(px(6.)).py(px(5.)).rounded(px(12.)).bg(p.contenu).border_1().border_color(p.bordure).shadow_lg();
+        let mut b = div().id("barre-dessin").block_mouse_except_scroll().opacity(t).flex().items_center().gap(px(2.)).px(px(6.)).py(px(5.)).rounded(px(12.)).bg(p.contenu).border_1().border_color(p.bordure).shadow_lg();
         for (id, ico, bulle, o) in outils { b = b.child(bouton_icone(id, ico, s.outil == o, bulle, p).on_click(cx.listener(move |this, _, _, cx| this.prendre_outil(o, cx)))); }
         if s.outil == Outil::Trace(Trace::Image) {
             b = b.child(sep()).child(bouton_texte("ds-changer", "Changer de signature", p).on_click(cx.listener(|this, _, _, cx| { this.dessins.pad = Some(vec![]); cx.notify(); })));

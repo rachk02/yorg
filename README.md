@@ -151,7 +151,7 @@ Mesures faites dans le Gestionnaire des tâches, sur le PC de l'auteur. Elles ne
 | PDF de 150 pages, plafond de 44 Mo | pic de 38,7 Mo |
 | PDF de 500 pages, plafond de 44 Mo | pic de 38,4 Mo |
 
-Taille des exécutables : `Yorg.exe` 1 100 288 octets, `visualiseur.exe` 20 841 472 octets.
+Taille des exécutables : `Yorg.exe` 1 100 288 octets, `visualiseur.exe` 20 849 664 octets.
 
 ## Où sont vos fichiers
 

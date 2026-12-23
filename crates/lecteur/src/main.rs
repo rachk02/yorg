@@ -1594,7 +1594,7 @@ impl Lecteur {
         let (texte, fichier) = self.avis.clone()?;
         let t = apparait(&format!("avis-{}", self.avis_numero), 180);
         Some(gpui::deferred(div().absolute().left_0().right_0().bottom(px(22. - 8. * (1. - t))).flex().justify_center().child(
-            div().id("avis").occlude().opacity(t).max_w(px(560.)).flex().items_center().gap(px(12.)).pl(px(14.)).pr(px(8.)).py(px(7.)).rounded(px(11.))
+            div().id("avis").block_mouse_except_scroll().opacity(t).max_w(px(560.)).flex().items_center().gap(px(12.)).pl(px(14.)).pr(px(8.)).py(px(7.)).rounded(px(11.))
                 .bg(p.contenu).border_1().border_color(p.bordure).shadow_lg()
                 .child(div().min_w_0().child(texte))
                 .children(fichier.map(|f| bouton_texte("avis-montrer", "Montrer dans le dossier", p)
@@ -2467,7 +2467,7 @@ fn panneau_aide(t: f32, p: Pal, cx: &mut Context<Lecteur>) -> impl IntoElement {
     };
     div()
         .id("aide-fond")
-        .absolute().inset_0()
+        .absolute().inset_0().occlude()
         .flex().items_center().justify_center()
         .bg(ha(0x00000026)).opacity(t).pt(px((1. - t) * 24.))
         .on_click(cx.listener(|this, _, window, cx| {
@@ -2824,7 +2824,8 @@ impl Render for Lecteur {
                                             .children(ensemble)
                                             .children(self.bandeau_formulaire(p, cx))
                                             .children(self.barre_dessin(p, cx))
-                                            .children(page.map(|pg| div().absolute().inset_0().bg(p.contenu).opacity(t_reglages)
+                                            // Ils retiennent la souris : sans cela, un clic ouvrait aussi le livre cache dessous.
+                                            .children(page.map(|pg| div().absolute().inset_0().when(self.panneau_reglages, |d| d.occlude()).bg(p.contenu).opacity(t_reglages)
                                                 .child(div().size_full().pt(px((1. - t_reglages) * 10.)).opacity(apparait(&format!("rubrique-page-{}", self.rubrique), 180)).child(pg)))))
                                         .children(volet_droit)
                                         .children(infos.map(|i| div().flex_none().h_full().w(px(vues::L_INFOS * t_infos)).overflow_hidden().opacity(t_infos).flex().child(i)))),
@@ -2832,7 +2833,7 @@ impl Render for Lecteur {
                             // Mode lecture : la barre du haut redescend par-dessus quand la souris
                             // touche le haut de la fenetre.
                             .when(zen && t_barre > 0., |d| d.child(
-                                div().absolute().top(px((t_barre - 1.) * (HAUT + HAUT_OUTILS))).left_0().right_0().bg(p.laterale)
+                                div().absolute().occlude().top(px((t_barre - 1.) * (HAUT + HAUT_OUTILS))).left_0().right_0().bg(p.laterale)
                                     .border_b_1().border_color(p.bordure).shadow_md()
                                     .child(self.barre_haut(p, maximisee, 0., largeur, cx)),
                             ))
@@ -2846,7 +2847,7 @@ impl Render for Lecteur {
             .map(|d| {
                 let t = anime("cote-zen", oui(self.zen && self.gauche_zen), 200);
                 d.when(t > 0. && self.zen, |d| d.child(
-                    div().absolute().top_0().left(px((t - 1.) * LATERALE)).bottom_0().bg(fond_cadre(&self.reglages, self.sombre.get()))
+                    div().absolute().occlude().top_0().left(px((t - 1.) * LATERALE)).bottom_0().bg(fond_cadre(&self.reglages, self.sombre.get()))
                         .border_r_1().border_color(p.bordure).shadow_lg()
                         .child(self.barre_laterale(p, cx)),
                 ))

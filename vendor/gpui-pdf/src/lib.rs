@@ -3410,7 +3410,7 @@ impl Render for PdfView {
                     let base = div().id(("pdf-zone", zi)).absolute().left(px(r.x * page_width)).top(px(r.y * disp_h)).w(px(r.w * page_width));
                     let bleu: Hsla = gpui::rgb(0x3a85f7).into();
                     slot = slot.child(match &self.editeur {
-                        Some((e, vue)) if *e == zi => base.min_h(px(r.h * disp_h)).occlude().bg(gpui::white()).text_color(gpui::black()).rounded(px(2.0))
+                        Some((e, vue)) if *e == zi => base.min_h(px(r.h * disp_h)).block_mouse_except_scroll().bg(gpui::white()).text_color(gpui::black()).rounded(px(2.0))
                             .border_1().border_color(bleu).px(px(2.0 * k)).flex().flex_col().justify_center()
                             .text_size(px(z.corps * k)).line_height(px(z.corps * k * 1.16)).cursor_text()
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -4349,13 +4349,14 @@ impl Render for PdfView {
                             // calque par-dessus les pages (les clics et la selection passent normalement).
                             // Crans de souris = defilement anime ; Maj + molette = lateral.
                             .child(
-                                gpui::canvas(|_, _, _| (), {
+                                gpui::canvas(|b, window, _| window.insert_hitbox(b, gpui::HitboxBehavior::Normal), {
                                     let ent = cx.entity().downgrade();
                                     let toc = false;
-                                    move |bornes, _, window, _| {
+                                    move |bornes, zone: gpui::Hitbox, window, _| {
                                         let ent = ent.clone();
                                         window.on_mouse_event(move |ev: &gpui::ScrollEvent, phase, window, cx| {
-                                            if phase != gpui::DispatchPhase::Capture || !bornes.contains(&ev.position) {
+                                            // Un panneau pose par-dessus (parametres, menu) garde la molette pour lui.
+                                            if phase != gpui::DispatchPhase::Capture || !bornes.contains(&ev.position) || !zone.should_handle_scroll(window) {
                                                 return;
                                             }
                                             // Au-dessus de la table des matieres : c'est elle qui defile.
