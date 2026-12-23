@@ -3,6 +3,7 @@
 
 pub mod bibliotheque;
 pub mod fiches;
+pub mod maj;
 pub mod onglets;
 pub mod raccourcis;
 pub mod theme;

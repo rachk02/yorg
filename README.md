@@ -68,7 +68,7 @@ Le panneau d'infos (Ctrl+I) réunit la fiche du livre et la progression. Titre, 
 
 ### Régler
 
-Paramètres en sept pages : Général, Apparence, Couleur et grain, Lecture, Mémoire, Raccourcis clavier, À propos.
+Paramètres en huit pages : Général, Apparence, Couleur et grain, Lecture, Mémoire, Raccourcis clavier, Mises à jour, À propos.
 
 [![Page Paramètres de Yorg](docs/captures/parametres.png)](docs/captures/parametres.png)
 
@@ -151,7 +151,7 @@ Mesures faites dans le Gestionnaire des tâches, sur le PC de l'auteur. Elles ne
 | PDF de 150 pages, plafond de 44 Mo | pic de 38,7 Mo |
 | PDF de 500 pages, plafond de 44 Mo | pic de 38,4 Mo |
 
-Taille des exécutables : `Yorg.exe` 1 014 784 octets, `visualiseur.exe` 20 175 360 octets.
+Taille des exécutables : `Yorg.exe` 1 132 032 octets, `visualiseur.exe` 20 264 448 octets.
 
 ## Où sont vos fichiers
 
@@ -161,13 +161,17 @@ Taille des exécutables : `Yorg.exe` 1 014 784 octets, `visualiseur.exe` 20 175 
 
 ## Confidentialité
 
-Yorg n'a ni compte ni serveur : aucune donnée n'est envoyée. Rien ne se connecte à Internet, sauf **Rechercher sur le web** et **Traduire** dans la barre de sélection, qui ouvrent Google dans votre navigateur, seulement quand vous cliquez dessus.
+Yorg n'a ni compte ni serveur : vos documents et vos notes ne sont jamais envoyés. Deux choses seulement se connectent à Internet. Les mises à jour, si vous les activez, demandent à GitHub une fois par jour au plus s'il existe une nouvelle version. Et Rechercher sur le web et Traduire, dans la barre de sélection, ouvrent Google dans votre navigateur, seulement quand vous cliquez dessus.
 
 ## Installation
 
 Une première préversion (0.1.0-rc.1) est à télécharger dans les Releases du dépôt, en installateur ou en version portable. Le dossier `packaging` contient le script de l'installateur (Inno Setup), utilisé à chaque publication.
 
 **Numérotation des versions.** Yorg avance doucement : les numéros restent en `0.x.y` et ne dépassent jamais `0.9.x`, avec des étapes bêta, candidate (rc) et définitive. Les règles sont dans [docs/versions.md](docs/versions.md).
+
+## Mises à jour
+
+Dans les paramètres, choisissez si Yorg installe les nouvelles versions, vous prévient seulement ou ne fait rien, et si vous voulez les versions stables ou bêta. Une mise à jour se télécharge pendant la lecture, est vérifiée avec une signature et s'installe quand vous fermez Yorg. Détails : [docs/mises-a-jour.md](docs/mises-a-jour.md).
 
 ## Compiler depuis les sources
 

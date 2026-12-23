@@ -45,6 +45,9 @@ pub struct Reglages {
     pub animations: bool,
     /// Commentaires affiches a droite ; sinon chacun apparait pres de son passage.
     pub notes: bool,
+    /// Quand une nouvelle version sort (voir `maj::PAS_CHOISI` et la suite), et canal (1 : beta).
+    pub maj: usize,
+    pub canal: usize,
 }
 
 impl Default for Reglages {
@@ -53,6 +56,8 @@ impl Default for Reglages {
             teinte: 0.0, saturation: 0.0, intensite: 1.0, degrade: false, teinte2: 212.0, direction: 135.0,
             grain: 0.0, type_grain: 0, apparence: 0, marge: 2, zoom_ouverture: 0, plafond: 1, reprendre: false,
             couleur_pages: 0, mise_en_page: 0, ajout_auto: true, animations: true, notes: false,
+            // Une version beta ou candidate suit d'elle-meme le canal beta.
+            maj: 0, canal: crate::VERSION.contains('-') as usize,
         }
     }
 }
@@ -87,6 +92,8 @@ impl Reglages {
                 "ajout_auto" => r.ajout_auto = v != "0",
                 "animations" => r.animations = v != "0",
                 "commentaires" => r.notes = v == "1",
+                "maj" => r.maj = u(v, 4, 0),
+                "canal" => r.canal = u(v, 2, r.canal),
                 _ => {}
             }
         }
@@ -95,11 +102,11 @@ impl Reglages {
 
     pub fn ecrire(&self) -> String {
         format!(
-            "teinte={:.1}\nsaturation={:.3}\nintensite={:.3}\ndegrade={}\nteinte2={:.1}\ndirection={:.0}\ngrain={:.3}\ntype_grain={}\napparence={}\nmarge={}\nzoom_ouverture={}\nplafond={}\nreprendre={}\ncouleur_pages={}\nmise_en_page={}\najout_auto={}\nanimations={}\ncommentaires={}\n",
+            "teinte={:.1}\nsaturation={:.3}\nintensite={:.3}\ndegrade={}\nteinte2={:.1}\ndirection={:.0}\ngrain={:.3}\ntype_grain={}\napparence={}\nmarge={}\nzoom_ouverture={}\nplafond={}\nreprendre={}\ncouleur_pages={}\nmise_en_page={}\najout_auto={}\nanimations={}\ncommentaires={}\nmaj={}\ncanal={}\n",
             self.teinte, self.saturation, self.intensite, self.degrade as u8, self.teinte2, self.direction,
             self.grain, self.type_grain, ["auto", "clair", "sombre"][self.apparence], self.marge,
             self.zoom_ouverture, self.plafond, self.reprendre as u8, self.couleur_pages, self.mise_en_page,
-            self.ajout_auto as u8, self.animations as u8, self.notes as u8
+            self.ajout_auto as u8, self.animations as u8, self.notes as u8, self.maj, self.canal
         )
     }
 

@@ -56,3 +56,5 @@ Fichiers publiés pour la version `X` :
 - `yorg-X-windows-x64-portable.zip` : `Yorg.exe`, `visualiseur.exe` et les licences ;
 - `SHA256SUMS` : empreintes des deux fichiers ;
 - `yorg-X-notes.md` : la rubrique du CHANGELOG.
+
+Une version publiée n'est proposée aux Yorg installés qu'une fois signée : voir [mises-a-jour.md](mises-a-jour.md).

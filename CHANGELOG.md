@@ -35,6 +35,8 @@ L'essentiel : des onglets, un affichage au choix, des notes dans la marge, l'imp
 - La croix de la fenêtre ferme Yorg. Fermer le dernier onglet laisse la place à la bibliothèque, dans la même fenêtre.
 - Bouton maison (Alt+Origine) : la bibliothèque se pose par-dessus la lecture, avec couvertures, recherche et progression. Échap ou un clic à côté ramène au livre, et « Gérer » ouvre l'accueil complet.
 - Impression (Ctrl+P) avec la fenêtre de Yorg : aperçu de la feuille telle qu'elle sortira, imprimante, copies, pages, couleur, recto verso, papier, sens, plusieurs pages par feuille et taille. La lecture reste possible pendant ce temps, et un bouton arrête l'impression.
+- Mises à jour depuis Yorg : versions stables ou bêta, installation automatique, simple message ou rien, au choix. Téléchargement pendant la lecture avec reprise après une coupure, signature vérifiée, installation à la fermeture et retour aux mêmes onglets.
+- L'installateur propose Yorg dans « Ouvrir avec » et dans les applications par défaut. La désinstallation demande s'il faut garder les notes et les réglages.
 - PDF protégés par mot de passe : Yorg le demande à l'ouverture et ne le garde pas. La couverture et la fiche de ces documents ne sont pas enregistrées.
 - Ranger les pages (Ctrl+Maj+P) : les glisser, les tourner, en retirer, en extraire, y ajouter un autre PDF. Le résultat va dans un nouveau fichier ; le plan, les notes et les rubans suivent leurs pages, et une page retirée quitte vraiment le fichier.
 - Formulaires : les champs se remplissent dans la page (texte, cases, choix, listes), Tab passe au suivant. Les réponses sont gardées par Yorg et s'écrivent dans une copie (Ctrl+S), lisible partout.

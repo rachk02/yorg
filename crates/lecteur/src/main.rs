@@ -21,6 +21,7 @@ mod dessin;
 mod formulaire;
 mod imprimer;
 mod maison;
+mod mises_a_jour;
 mod pages;
 mod rangement;
 mod reponses;
@@ -50,7 +51,7 @@ macro_rules! icones {
         }
     };
 }
-icones!("comparer", "lier", "pointeur", "stylo", "fleche", "cadre", "texte", "signature", "accueil", "annuler", "modifier", "imprimer", "cadenas", "aff-deux", "aff-ensemble", "aff-livre", "aff-page", "ajouter", "apparence", "barre", "bas", "chevron-b", "chevron-d", "citation", "clavier", "coche", "commentaire", "copier", "croix", "dossier-plus", "dossier", "droite", "entiere", "fen-fermer", "fen-max", "fen-min", "fen-rest", "fichier-plus", "fichier", "gauche", "general", "haut", "info", "largeur", "lecture", "marge", "memoire", "menu", "moins", "palette", "plus", "recherche", "reglages", "retour", "rotation-d", "rotation-g", "ruban", "sommaire", "supprimer", "traduire", "web", "zen");
+icones!("comparer", "lier", "pointeur", "stylo", "fleche", "cadre", "texte", "signature", "accueil", "annuler", "modifier", "imprimer", "cadenas", "aff-deux", "aff-ensemble", "aff-livre", "aff-page", "ajouter", "apparence", "barre", "bas", "chevron-b", "chevron-d", "citation", "clavier", "coche", "commentaire", "copier", "croix", "dossier-plus", "dossier", "droite", "entiere", "fen-fermer", "fen-max", "fen-min", "fen-rest", "fichier-plus", "fichier", "gauche", "general", "haut", "info", "largeur", "lecture", "marge", "memoire", "maj", "menu", "moins", "palette", "plus", "recherche", "reglages", "retour", "rotation-d", "rotation-g", "ruban", "sommaire", "supprimer", "traduire", "web", "zen");
 
 impl AssetSource for Icones {
     fn load(&self, chemin: &str) -> gpui::Result<Option<Cow<'static, [u8]>>> {
@@ -800,6 +801,7 @@ struct Lecteur {
     /// Impression en cours : ce drapeau l'arrete.
     impression: Option<Arc<std::sync::atomic::AtomicBool>>,
     fenetre_impression: Option<apercu::FenetreImpression>,
+    maj: mises_a_jour::Suivi,
     /// Parties gardees d'une image a l'autre : le defilement ne les recalcule pas.
     cote: Entity<Section>,
     bord: Entity<Section>,
@@ -852,7 +854,7 @@ impl Lecteur {
             reglages, systeme_sombre, panneau_reglages: reglages_ouverts, mode_reglages: reglages_ouverts, grain: None,
             glisse: None, bornes_curseurs: Rc::default(), rubrique: 0, zoom_en_attente: false, dernier_etat: None, precedente: None, bascule_t: None,
             signets: Vec::new(), reprise: None, zen: false, barre_zen: false, menu: false, sortants: Vec::new(), fondu: None,
-            avis: None, avis_numero: 0, impression: None, fenetre_impression: None,
+            avis: None, avis_numero: 0, impression: None, fenetre_impression: None, maj: Default::default(),
             cote: Section::nouvelle(|l, p, cx| l.barre_laterale(p, cx), cx),
             bord: Section::nouvelle(|l, p, cx| l.tranche(p, cx), cx), change: true,
             _abonnements: vec![apparence, activation, cx.observe_self(|this, _| this.change = true)],
@@ -884,6 +886,7 @@ impl Lecteur {
             }
         }));
         this.appliquer_reglages(cx);
+        Self::suivre_maj(cx);
         if let Some(p) = initial {
             this.ouvrir_chemin(p, window, cx);
         }
@@ -910,8 +913,10 @@ impl Lecteur {
     }
 
     fn changer_reglage(&mut self, f: impl FnOnce(&mut Reglages), cx: &mut Context<Self>) {
+        let avant = (self.reglages.maj, self.reglages.canal);
         f(&mut self.reglages);
         ecrire_reglages(&self.reglages);
+        if avant != (self.reglages.maj, self.reglages.canal) { self.maj_reglee(cx); }
         self.appliquer_reglages(cx);
         Self::diffuser_reglages(cx);
     }
@@ -1351,7 +1356,13 @@ impl Lecteur {
         self.biblio = Bibliotheque::lire(&dossier_donnees());
         if mode == "reglages" {
             self.mode_reglages = true;
-            self.ouvrir_reglages(window, cx);
+            self.relire_maj(cx);
+            if chemin.is_some_and(|c| c == std::path::Path::new("maj")) { self.ouvrir_maj(window, cx) } else { self.ouvrir_reglages(window, cx) }
+        } else if mode == "onglets" {
+            let liste = txt.lines().skip(2).map(|l| PathBuf::from(l.trim())).filter(|p| p.is_file()).collect();
+            self.panneau_reglages = false;
+            self.mode_reglages = false;
+            self.rouvrir_onglets(liste, window, cx);
         } else if let Some(c) = chemin {
             self.panneau_reglages = false;
             self.mode_reglages = false;
@@ -1766,6 +1777,7 @@ impl Lecteur {
             } else {
                 div().id("defil").flex_1().min_h_0().px(px(8.)).pt(px(4.)).pb(px(8.)).overflow_y_scroll().child(liste).into_any_element()
             })
+            .children(self.pastille_maj(p, cx))
             .into_any_element()
     }
 
@@ -2282,6 +2294,7 @@ impl Lecteur {
                     corps = corps.child(Self::titre_section(groupe, p)).child(c);
                 }
             }
+            mises_a_jour::RUBRIQUE => corps = corps.child(self.page_maj(p, cx)),
             _ => {
                 let version = env!("CARGO_PKG_VERSION");
                 let entete = div().flex().items_center().gap(px(16.)).pt(px(16.))
@@ -2379,6 +2392,7 @@ const RUBRIQUES: &[(&str, &str)] = &[
     ("Lecture", "i/lecture.svg"),
     ("Mémoire", "i/memoire.svg"),
     ("Raccourcis clavier", "i/clavier.svg"),
+    ("Mises à jour", "i/maj.svg"),
     ("À propos", "i/info.svg"),
 ];
 

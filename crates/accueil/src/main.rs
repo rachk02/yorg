@@ -16,6 +16,7 @@ use windows_sys::Win32::{
 };
 
 include!(concat!(env!("OUT_DIR"), "/icones.rs"));
+mod maj;
 
 const WM_VISU_PRET: u32 = WM_APP + 1;
 const WM_VISU_FIN: u32 = WM_APP + 2;
@@ -292,7 +293,7 @@ fn nom_doc(p: &Path) -> String { nom_lisible(p) }
 enum Zone {
     /// Retour aux documents ouverts dans le lecteur.
     Reprendre,
-    Rien, Reglages, Bascule, AjouterFichiers, AjouterDossier,
+    Rien, Reglages, Maj, Bascule, AjouterFichiers, AjouterDossier,
     Ligne(usize), Retirer(usize), Tuile(usize), DetailOuvrir, DetailFermer, DetailExplorer, DetailPanneau,
     OuvrirCentre, Nuage, Min, Max, Fermer, AideFond, AidePanneau,
 }
@@ -341,6 +342,8 @@ struct App {
     /// Documents restes ouverts dans le lecteur pendant qu'on est a l'accueil.
     ouverts: i32,
     reglages: Reglages,
+    /// Message des mises a jour, en bas de la barre laterale.
+    maj: Option<String>,
     grain: Option<((u8, usize, bool), HDC)>,
 }
 static mut APP: *mut App = nul();
@@ -623,7 +626,7 @@ impl App {
                 self.zones.push((r, *z));
             }
             let haut_liste = haut + marge + s(2);
-            let bas_liste = cl.bottom - s(50);
+            let bas_liste = cl.bottom - s(if self.maj.is_some() { 88 } else { 50 });
             self.zone_barre = rc(0, haut_liste, larg, bas_liste);
             self.lignes = self.biblio.lignes();
             let mut pos = Vec::with_capacity(self.lignes.len());
@@ -693,6 +696,15 @@ impl App {
             texte(dc, "Paramètres", rc(r.left + s(32), r.top, r.right - s(50), r.bottom), f_norm, if sv { p.texte } else { p.doux }, DT_LEFT | DT_VCENTER);
             texte(dc, "Ctrl+,", rc(r.right - s(56), r.top, r.right - s(8), r.bottom), f_mini, p.pale, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
             self.zones.push((r, Zone::Reglages));
+            if let Some(m) = &self.maj {
+                let r = rc(s(8), cl.bottom - s(78), larg - s(8), cl.bottom - s(46));
+                let accent = if self.sombre { 0xd6a9c8 } else { 0x4a2f44u32 };
+                let a = if survol == Zone::Maj { 0x2b000000 } else { 0x1a000000 };
+                arrondi(g, r, s(8) as f32, a | accent);
+                icone(dc, "maj", r.left + s(7), r.top + s(7), s(18), accent);
+                texte(dc, m, rc(r.left + s(32), r.top, r.right - s(8), r.bottom), f_norm, p.texte, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+                self.zones.push((r, Zone::Maj));
+            }
 
         }
         // ----- Carte de contenu : ombre douce, bord fin, coins arrondis -----
@@ -1370,6 +1382,20 @@ fn lancer(chemin: PathBuf) {
 /// Les reglages s'ouvrent dans le visualiseur (meme interface) ; la coquille reprend
 /// la main quand on les ferme.
 fn lancer_reglages() { lancer_avec(None); }
+/// La page « Mises a jour » des parametres, dans le lecteur.
+fn lancer_maj() {
+    let (b, maxi) = place_fenetre();
+    if !app().visualiseur && envoyer_mode("reglages\nmaj".to_string(), b, maxi) { app().visualiseur = true; }
+}
+/// Relit ou en est la mise a jour ; vrai si le message change.
+fn relire_maj() -> bool {
+    use yorg_commun::maj::{message, nouveau, Choix, Etat};
+    let (a, d) = (app(), dossier_donnees());
+    let m = message(&Etat::lire(&d), a.reglages.maj, &Choix::lire(&d), nouveau(&d));
+    let change = m != a.maj;
+    a.maj = m;
+    change
+}
 fn lancer_avec(chemin: Option<PathBuf>) {
     let a = app();
     if a.visualiseur { return; }
@@ -1433,6 +1459,7 @@ fn retour_accueil() {
     a.recharger();
     // Les reglages ont pu changer dans le visualiseur.
     a.reglages = lire_reglages();
+    relire_maj();
     appliquer_theme(a.hwnd);
     let txt = fs::read_to_string(dossier_donnees().join("fenetre.txt")).unwrap_or_default();
     let v: Vec<i32> = txt.split_whitespace().filter_map(|t| t.parse().ok()).collect();
@@ -1492,6 +1519,7 @@ fn agir(z: Zone) {
         },
         Zone::Nuage => telecharger(None),
         Zone::Reglages => lancer_reglages(),
+        Zone::Maj => lancer_maj(),
         Zone::AideFond => { a.aide = false; redessiner(); }
         Zone::Min => unsafe { ShowWindow(a.hwnd, SW_MINIMIZE); },
         Zone::Max => unsafe { ShowWindow(a.hwnd, if IsZoomed(a.hwnd) != 0 { SW_RESTORE } else { SW_MAXIMIZE }); },
@@ -1712,6 +1740,8 @@ unsafe extern "system" fn proc_fenetre(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
                 }
                 3 => { KillTimer(hwnd, 3); demander_couvertures(); }
                 4 => { KillTimer(hwnd, 4); avancer_defil(a); redessiner(); }
+                // Mises a jour : peut-etre l'heure de chercher, peut-etre du nouveau a dire.
+                5 => { SetTimer(hwnd, 5, 20_000, None); maj::verifier_si_besoin(); if !a.visualiseur && relire_maj() { redessiner(); } }
                 _ => { KillTimer(hwnd, wp); liberer_memoire(); }
             }
             0
@@ -1765,19 +1795,36 @@ unsafe extern "system" fn proc_fenetre(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPA
             }
             1
         }
+        // Windows s'eteint : rien ne s'installe maintenant.
+        WM_ENDSESSION => { if wp != 0 { FIN_SESSION.store(1, Relaxed); } 0 }
         WM_DESTROY => { PostQuitMessage(0); 0 }
         _ => DefWindowProcW(hwnd, msg, wp, lp),
     }
 }
 
+static FIN_SESSION: AtomicU32 = AtomicU32::new(0);
+
 fn main() {
+    let args: Vec<_> = std::env::args_os().skip(1).collect();
+    // Recherche et telechargement d'une mise a jour, sans fenetre.
+    if args.first().is_some_and(|a| a == "--maj") { return maj::travailler(args.get(1).is_some_and(|a| a == "installer")); }
+    let apres_maj = args.iter().any(|a| a == "--apres-maj");
     unsafe {
         SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         gdip_demarrer();
         // Une seule instance : si Yorg tourne deja, on lui passe le fichier et on s'arrete.
-        let arg = std::env::args_os().nth(1).map(PathBuf::from).filter(|p| p.is_file());
-        CreateMutexW(nul(), 0, w("Local\\Yorg-instance").as_ptr());
-        if GetLastError() == ERROR_ALREADY_EXISTS {
+        let arg = args.iter().map(PathBuf::from).find(|p| p.is_file());
+        if !apres_maj && maj::installation_en_cours(arg.as_deref()) { return; }
+        let mut deja = true;
+        // Relance apres une mise a jour : l'ancien Yorg finit peut-etre de se fermer.
+        for _ in 0..if apres_maj { 50 } else { 1 } {
+            let m = CreateMutexW(nul(), 0, w("Local\\Yorg-instance").as_ptr());
+            deja = GetLastError() == ERROR_ALREADY_EXISTS;
+            if !deja { break; }
+            CloseHandle(m);
+            Sleep(100);
+        }
+        if deja {
             let autre = FindWindowW(w("LecteurPDF.Coquille").as_ptr(), nul());
             if !autre.is_null() {
                 let texte: Vec<u16> = match &arg { Some(p) => w(&p.to_string_lossy()), None => vec![0] };
@@ -1791,6 +1838,7 @@ fn main() {
             }
             return;
         }
+        let onglets = maj::apres_demarrage();
         let fichier = arg
             // Reglage « Rouvrir le dernier document ».
             .or_else(|| if lire_reglages().reprendre { lire_recents().into_iter().next() } else { None });
@@ -1819,7 +1867,7 @@ fn main() {
             lignes: Vec::new(), tuiles: Vec::new(), choisi: None, quitte: None, anim: Default::default(), elan_barre: 0, elan_grille: 0, positions: HashMap::new(), ouvertures: HashMap::new(),
             vignettes: HashMap::new(), livres: HashMap::new(), nuage: Nuage::Repos, service: "", a_ouvrir: None, defil_barre: 0, defil_grille: 0, zone_barre: rc(0, 0, 0, 0), essais_couv: 0, reste_couv: usize::MAX,
             survol: Zone::Rien, presse: Zone::Rien, zones: Vec::new(), visualiseur: false, ouverts: 0,
-            reglages: lire_reglages(), grain: None,
+            reglages: lire_reglages(), maj: None, grain: None,
         });
         etat.recharger();
         APP = &mut *etat;
@@ -1834,7 +1882,16 @@ fn main() {
         DragAcceptFiles(hwnd, 1);
         SetWindowPos(hwnd, nul(), 0, 0, 0, 0, SWP_FRAMECHANGED | SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER);
 
+        relire_maj();
+        SetTimer(hwnd, 5, 15_000, None);
         match fichier {
+            // De retour d'une mise a jour : les memes onglets.
+            _ if !onglets.is_empty() => {
+                demarrer_veille();
+                let (b, maxi) = place_fenetre();
+                let liste: Vec<String> = onglets.iter().map(|p| p.display().to_string()).collect();
+                if envoyer_mode(format!("onglets\n{}", liste.join("\n")), b, maxi) { a.visualiseur = true; } else { ShowWindow(hwnd, SW_SHOW); }
+            }
             // "Ouvrir avec" : directement le visualiseur, la coquille reste cachee.
             Some(f) => { demarrer_veille(); lancer(f); }
             None => { ShowWindow(hwnd, SW_SHOW); SetTimer(hwnd, 1, 800, None); demarrer_veille(); SetTimer(hwnd, 3, 1500, None); }
@@ -1846,5 +1903,6 @@ fn main() {
             DispatchMessageW(&m);
         }
         drop(etat);
+        if FIN_SESSION.load(Relaxed) == 0 { maj::installer_en_quittant(); }
     }
 }

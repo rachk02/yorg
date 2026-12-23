@@ -68,7 +68,7 @@ The info panel (Ctrl+I) brings together the book's details and your progress. Ti
 
 ### Settings
 
-Seven pages of settings: general, appearance, color and grain, reading, memory, keyboard shortcuts, about.
+Eight pages of settings: general, appearance, color and grain, reading, memory, keyboard shortcuts, updates, about.
 
 [![Yorg settings page](docs/captures/parametres.png)](docs/captures/parametres.png)
 
@@ -157,7 +157,7 @@ Measured in Task Manager on the author's PC. These figures are not a general ben
 
 ## Privacy
 
-Yorg has no account and no server: no data is sent. Nothing connects to the Internet, except **Rechercher sur le web** (search the web) and **Traduire** (translate) in the selection bar, which open Google in your browser, only when you click them.
+Yorg has no account and no server: your documents and notes are never sent. Two things only connect to the Internet. Updates, if you turn them on, ask GitHub at most once a day whether a new version exists. And **Rechercher sur le web** (search the web) and **Traduire** (translate) in the selection bar open Google in your browser, only when you click them.
 
 ## Installation
 
@@ -180,6 +180,10 @@ The programs are written to `target\release`: `Yorg.exe` (the home screen) and `
 ```
 
 A GitHub workflow (`.github/workflows/compilation.yml`) builds Yorg on Windows at each push.
+
+## Updates
+
+In the settings, choose whether Yorg installs new versions, only tells you about them, or does nothing, and whether you want stable or beta versions. An update is downloaded while you read, checked with a signature, and installed when you close Yorg. Details: [docs/mises-a-jour.md](docs/mises-a-jour.md) (in French).
 
 ## What is in the repository
 
