@@ -1,6 +1,6 @@
 # Historique des versions
 
-﻿## À venir
+## À venir
 
 - Le bouton Paramètres revient dans la barre latérale du lecteur, en bas, quel que soit le panneau ouvert.
 - Affichage : la couleur des pages a son titre et chaque choix porte son nom, normale, sépia, sombre ou chaude. Un clic sur « Normale » suffit pour quitter le sépia.
