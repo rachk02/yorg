@@ -671,18 +671,23 @@ impl Lecteur {
             .on_click(cx.listener(move |this, _, _, cx| this.regler_affichage(mise ^ 1, papier, cx)));
         let zoom = e.as_ref().map(|e| (e.zoom * 100.).round() as i32).unwrap_or(100);
         let (large, entiere) = e.as_ref().map(|e| (e.largeur, e.entiere)).unwrap_or_default();
-        let papiers = div().flex().gap(px(9.)).children([(0xffffffu32, 0x26282bu32), (0xe9d6b3, 0x4a3a28), (0x1f2225, 0xd7d8da), (0xfdeed8, 0x2c2620)].into_iter().enumerate().map(|(k, (f, enc))| {
+        // Chaque couleur porte son nom : on quitte le sepia sans avoir a deviner.
+        let papiers = div().flex().gap(px(4.)).px(px(6.)).pb(px(2.)).children([(0xffffffu32, 0x26282bu32), (0xe9d6b3, 0x4a3a28), (0x1f2225, 0xd7d8da), (0xfdeed8, 0x2c2620)].into_iter().enumerate().map(|(k, (f, enc))| {
             let ici = papier as usize == k;
-            div().id(("papier", k)).w(px(26.)).h(px(34.)).rounded(px(3.)).bg(h(f)).text_color(h(enc)).font_family("Georgia").text_size(px(15.))
-                .flex().items_center().justify_center().cursor_pointer().child("a")
-                .map(|d| if ici { d.border_2().border_color(p.accent) } else { d.border_1().border_color(p.bordure) })
-                .tooltip(move |_, cx| cx.new(|_| Bulle(COULEURS_PAGES[k].into(), p)).into())
+            div().id(("papier", k)).flex_1().min_w_0().py(px(6.)).rounded(px(7.)).flex().flex_col().items_center().gap(px(5.)).cursor_pointer()
+                .doux(format!("papier-{k}"), p.survol)
+                .child(div().w(px(30.)).h(px(38.)).rounded(px(3.)).bg(h(f)).text_color(h(enc)).font_family("Georgia").text_size(px(15.))
+                    .flex().items_center().justify_center().child("a")
+                    .map(|d| if ici { d.border_2().border_color(p.accent) } else { d.border_1().border_color(p.bordure) }))
+                .child(div().text_size(px(11.5)).text_color(if ici { p.texte } else { p.texte_doux })
+                    .when(ici, |d| d.font_weight(FontWeight::MEDIUM)).child(COULEURS_PAGES[k]))
                 .on_click(cx.listener(move |this, _, _, cx| this.regler_affichage(mise, k as u8, cx)))
         }));
         let tourner = |id, ico, bulle| bouton_icone_taille(id, ico, 21., false, bulle, p);
         let volet = div().w(px(292.)).p(px(6.)).rounded(px(12.)).bg(p.contenu).border_1().border_color(p.bordure).shadow_lg().opacity(t)
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(titre("Affichage")).child(choix).child(trait_())
+            .child(titre("Couleur des pages")).child(papiers).child(trait_())
             .child(rang("Défilement continu").child(bascule))
             .child(trait_())
             .child(rang("Taille").child(div().flex().items_center().gap(px(2.))
@@ -694,7 +699,7 @@ impl Lecteur {
                 .child(separateur(p))
                 .child(bouton_icone("largeur", "i/largeur.svg", large, "Ajuster à la largeur (W)", p).on_click(sur_vue(|v, cx| v.fit_width(cx), cx)))
                 .child(bouton_icone("entiere", "i/entiere.svg", entiere, "Page entière (P)", p).on_click(sur_vue(|v, cx| v.fit_page(cx), cx)))))
-            .child(rang("Papier").child(papiers))
+
             .child(rang("Tourner").child(div().flex().gap(px(4.))
                 .child(tourner("tourner-g", "i/rotation-g.svg", "Tourner de 90° à gauche (Maj+R)").on_click(sur_vue(|v, cx| v.tourner_gauche(cx), cx)))
                 .child(tourner("tourner-d", "i/rotation-d.svg", "Tourner de 90° à droite (R)").on_click(sur_vue(|v, cx| v.tourner(cx), cx)))));
@@ -1010,7 +1015,7 @@ impl Lecteur {
                 .child(div().id("affichage").size(px(28.)).rounded(px(7.)).flex().flex_none().items_center().justify_center().cursor_pointer()
                     .map(|d| if volet { d.bg(p.actif) } else { d.doux("affichage", p.survol) })
                     .child(svg().path(self.icone_affichage()).size(px(18.)).text_color(p.texte))
-                    .tooltip(move |_, cx| cx.new(|_| Bulle("Affichage des pages".into(), p)).into())
+                    .tooltip(move |_, cx| cx.new(|_| Bulle("Affichage et couleur des pages".into(), p)).into())
                     .on_click(cx.listener(|this, _, _, cx| { this.vs.volet = !this.vs.volet; this.menu = false; cx.notify(); })))
                 .child(bouton_icone("menu", "i/menu.svg", self.menu, "Plus d'outils", p)
                     .on_click(cx.listener(|this, _, _, cx| { this.menu = !this.menu; this.vs.volet = false; cx.notify(); })));

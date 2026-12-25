@@ -1783,7 +1783,21 @@ impl Lecteur {
             } else {
                 div().id("defil").flex_1().min_h_0().px(px(8.)).pt(px(4.)).pb(px(8.)).overflow_y_scroll().child(liste).into_any_element()
             })
+            .child(self.pied_reglages(p, cx))
             .into_any_element()
+    }
+
+    /// Au pied de la barre laterale, quel que soit le panneau : les parametres, comme a l'accueil.
+    fn pied_reglages(&self, p: Pal, cx: &mut Context<Self>) -> impl IntoElement {
+        div().flex_none().px(px(8.)).pt(px(4.)).pb(px(8.)).child(
+            div().id("pied-reglages").group("pied-reglages").flex().items_center().gap(px(8.)).px(px(8.)).h(px(32.)).rounded(px(8.))
+                .cursor_pointer().text_color(p.texte_doux).doux("pied-reglages", p.survol).hover(move |s| s.text_color(p.texte))
+                .child(icone("i/reglages.svg", p.texte, 18.))
+                .child("Paramètres")
+                .when(self.maj_a_signaler(), |d| d.child(point()))
+                .child(div().ml_auto().text_size(px(11.)).text_color(p.texte_pale).child("Ctrl+,"))
+                .on_click(cx.listener(|this, _, window, cx| this.ouvrir_reglages(window, cx))),
+        )
     }
 
     /// Un PDF de la bibliotheque ; `retirable` : ajoute seul (ceux d'un dossier suivent le dossier).
