@@ -6,7 +6,7 @@ Français | [English](README.en.md)
 
 **Lecteur léger de PDF, EPUB et CBZ pour Windows, écrit en Rust avec GPUI.** Un accueil en grille de couvertures, une bibliothèque dans la barre latérale, un lecteur qui s'ouvre instantanément.
 
-![Licence GPL-3.0](https://img.shields.io/badge/licence-GPL--3.0-blue) ![Windows](https://img.shields.io/badge/plateforme-Windows-0078D6) ![Rust et GPUI](https://img.shields.io/badge/Rust-GPUI-orange) ![Version 0.1.0-rc.3](https://img.shields.io/badge/version-0.1.0--rc.3-lightgrey)
+![Licence GPL-3.0](https://img.shields.io/badge/licence-GPL--3.0-blue) ![Windows](https://img.shields.io/badge/plateforme-Windows-0078D6) ![Rust et GPUI](https://img.shields.io/badge/Rust-GPUI-orange) ![Version 0.1.0-rc.4](https://img.shields.io/badge/version-0.1.0--rc.4-lightgrey)
 
 [![Accueil de Yorg : la bibliothèque en grille de couvertures](docs/captures/accueil.png)](docs/captures/accueil.png)
 
@@ -165,7 +165,7 @@ Yorg n'a ni compte ni serveur : vos documents et vos notes ne sont jamais envoy�
 
 ## Installation
 
-Une préversion (0.1.0-rc.3) est à télécharger dans les Releases du dépôt, en installateur ou en version portable. Le dossier `packaging` contient le script de l'installateur (Inno Setup), utilisé à chaque publication.
+Une préversion (0.1.0-rc.4) est à télécharger dans les Releases du dépôt, en installateur ou en version portable. Le dossier `packaging` contient le script de l'installateur (Inno Setup), utilisé à chaque publication.
 
 **Numérotation des versions.** Yorg avance doucement : les numéros restent en `0.x.y` et ne dépassent jamais `0.9.x`, avec des étapes bêta, candidate (rc) et définitive. Les règles sont dans [docs/versions.md](docs/versions.md).
 

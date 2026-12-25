@@ -58,7 +58,7 @@ dependencies = [
 
 [[package]]
 name = "accueil"
-version = "0.1.0-rc.3"
+version = "0.1.0-rc.4"
 dependencies = [
  "embed-resource",
  "resvg 0.45.1",
@@ -2911,7 +2911,7 @@ checksum = "7a79a3332a6609480d7d0c9eab957bca6b455b91bb84e66d19f5ff66294b85b8"
 
 [[package]]
 name = "lecteur"
-version = "0.1.0-rc.3"
+version = "0.1.0-rc.4"
 dependencies = [
  "embed-resource",
  "flate2",
@@ -6680,7 +6680,7 @@ dependencies = [
 
 [[package]]
 name = "yorg-commun"
-version = "0.1.0-rc.3"
+version = "0.1.0-rc.4"
 
 [[package]]
 name = "zbus"
